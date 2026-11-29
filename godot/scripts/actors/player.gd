@@ -583,7 +583,7 @@ func _strike() -> void:
 			var hp_before := int(body.get("hp"))
 			if lethal and body.has_method("open_seal"):
 				body.open_seal(1.0)
-			body.hit(maxi(hp_before, swing_damage) if lethal else swing_damage, attack_facing, swing_knock)
+			body.hit(maxi(hp_before, swing_damage) if lethal else swing_damage, attack_facing, swing_knock, false, swing_heavy)
 			var hp_after := int(body.get("hp"))
 			if hp_after < hp_before:
 				_add_ink(INK_HIT_HEAVY if swing_heavy else INK_HIT)

@@ -175,6 +175,24 @@ func _ready() -> void:
 	await shot("mark")
 	check(mark_enemy.marked_t > 0.0, "capture shows a marked enemy")
 	mark_enemy.queue_free()
+	var blotter_enemy := preload("res://scenes/actors/blotter.tscn").instantiate() as Blotter
+	blotter_enemy.position = flow.player.position + Vector2(190, 0)
+	flow.level.add_child(blotter_enemy)
+	blotter_enemy.set_physics_process(false)
+	blotter_enemy.target = flow.player
+	blotter_enemy.facing = -1
+	blotter_enemy.queue_redraw()
+	flow.level.queue_redraw()
+	await frames(4)
+	await shot("blotter-shield")
+	check(blotter_enemy.guard_up, "capture shows the raised shield")
+	blotter_enemy.guard_up = false
+	blotter_enemy.guard_t = 3.0
+	blotter_enemy.queue_redraw()
+	await frames(3)
+	await shot("blotter-broken")
+	check(not blotter_enemy.guard_up, "capture shows the broken shield")
+	blotter_enemy.queue_free()
 	flow.hud.set_process(true)
 	flow.player.hp = 3
 	flow.player.ink = 54

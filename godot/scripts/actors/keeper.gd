@@ -371,7 +371,7 @@ func mark(duration := CombatMark.TIME) -> void:
 
 
 ## Печать принимает урон только открытой. Тяжёлый удар (кисть) ломает её быстрее.
-func hit(amount: int, from_dir: int, knock: float = KNOCKBACK, raw := false) -> void:
+func hit(amount: int, from_dir: int, knock: float = KNOCKBACK, raw := false, _heavy := false) -> void:
 	if dead:
 		return
 	if not seal_open:

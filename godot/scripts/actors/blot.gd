@@ -149,7 +149,7 @@ func mark(duration := CombatMark.TIME) -> void:
 	queue_redraw()
 
 
-func hit(damage: int, from_dir: int, knock: float = KNOCKBACK, raw := false) -> void:
+func hit(damage: int, from_dir: int, knock: float = KNOCKBACK, raw := false, _heavy := false) -> void:
 	if dead:
 		return
 	var marked := marked_t > 0.0

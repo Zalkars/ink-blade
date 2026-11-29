@@ -21,6 +21,13 @@
       "type": "EntityDef",
       "version": 1
     },
+    "enemy.blotter": {
+      "category": 0,
+      "hash": "9ae003ee9891fadbdc3e2b9e3a71a8b856a53ac78210b9ffd3e0384ff93d0efb",
+      "path": "res://content/entities/enemy_blotter.tres",
+      "type": "EntityDef",
+      "version": 1
+    },
     "enemy.grunt": {
       "category": 0,
       "hash": "012fa6a0b66e0a01bc2820d4f3cf53a7861ed3932c14526397214aa57ff80f55",
