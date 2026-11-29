@@ -19,6 +19,7 @@ var room: TestRoom
 var player: Player
 var blotter: Blotter
 var smudge: Smudge
+var renegade: Renegade
 
 func check(ok: bool, label: String) -> void:
 	checks += 1
@@ -57,6 +58,36 @@ func reset() -> void:
 	blotter.position = Vector2(500, 300)
 	room.freezes.clear()
 	InkFx.reset()
+
+
+func reset_renegade() -> void:
+	renegade.hp = renegade.max_hp
+	renegade.dead = false
+	renegade.state = Renegade.State.APPROACH
+	renegade.state_t = 0.0
+	renegade.attack_t = 0.0
+	renegade.attack = Renegade.Attack.LUNGE
+	renegade.attack_index = 0
+	renegade.attack_dir = -1.0
+	renegade.facing = -1
+	renegade.stun_t = 0.0
+	renegade.guard_break_t = 0.0
+	renegade.deflect_t = 0.0
+	renegade.hit_t = 0.0
+	renegade.marked_t = 0.0
+	renegade.velocity = Vector2.ZERO
+	renegade.target = player
+	renegade.position = Vector2(340, 300)
+	player.position = Vector2(300, 297)
+	player.facing = 1
+	player.hp = 5
+	player.ink = 60.0
+	player.attack_t = 0.0
+	player.attack_cd = 0.0
+	player.hurt_t = 0.0
+	player.dash_t = 0.0
+	player.parry_t = 0.0
+	player.iframes = 0.0
 
 
 func _ready() -> void:
@@ -232,6 +263,167 @@ func _ready() -> void:
 	player._strike()
 	check(blotter.hp == 5 and is_equal_approx(player.ink, 67.0),
 		"player hit from behind bypasses the shield and earns ink")
+
+	blotter.position = Vector2(900, 300)
+	check(room.spawn_enemy("enemy.renegade", Vector2(360, 300)), "renegade card spawns through the level")
+	renegade = room.enemies.back() as Renegade
+	renegade.set_physics_process(false)
+	var renegade_def := DB.get_def(&"enemy.renegade")
+	check(renegade.max_hp == 5 and renegade.touch_damage == 1,
+		"renegade card has 5 HP and 1 damage")
+	check(renegade_def != null and renegade_def.ai_profile.kind == AIProfile.Kind.DUELIST,
+		"renegade card uses the DUELIST role")
+	check(renegade_def != null and renegade_def.tags.has("duelist")
+		and renegade_def.display_name_key == "entity.renegade.name",
+		"renegade card is tagged and localised")
+	check(is_equal_approx(renegade.lunge_time, 0.5), "card gives the lunge a half-second telegraph")
+
+	reset_renegade()
+	renegade.state = Renegade.State.STANCE
+	renegade.hit(2, 1, 0.0)
+	check(renegade.hp == 5 and renegade.state == Renegade.State.LUNGE and renegade.deflect_t > 0.0,
+		"light hit into the stance is parried and answered with a lunge")
+	renegade._physics_process(0.51)
+	check(player.hp == 4, "deflected light is answered by a real lunge")
+	reset_renegade()
+	renegade.state = Renegade.State.STANCE
+	renegade.facing = 1
+	renegade.hit(2, 1, 0.0)
+	check(renegade.hp == 3, "light hit from behind bypasses the stance")
+	reset_renegade()
+	renegade.state = Renegade.State.STANCE
+	renegade.facing = 1
+	renegade.hit(2, 1, 0.0, false, true)
+	check(renegade.hp == 3 and renegade.stun_t == 0.0 and renegade.guard_break_t == 0.0,
+		"heavy hit from behind does not break the stance")
+	reset_renegade()
+	renegade.state = Renegade.State.STANCE
+	renegade.hit(2, 1, 0.0, false, true)
+	check(renegade.hp == 3 and is_equal_approx(renegade.stun_t, 1.5),
+		"heavy hit from the front breaks the stance for 1.5 seconds and still damages")
+	renegade.hit(1, 1, 0.0)
+	check(renegade.hp == 2, "broken stance no longer deflects light hits")
+	renegade._physics_process(1.51)
+	check(renegade.stun_t == 0.0, "stance break expires after 1.5 seconds")
+	renegade.state = Renegade.State.STANCE
+	renegade.hit(1, 1, 0.0)
+	check(renegade.hp == 2 and renegade.state == Renegade.State.LUNGE,
+		"restored stance parries a light hit again")
+
+	reset_renegade()
+	renegade.state = Renegade.State.STANCE
+	renegade.hit(1, 1, 0.0, true)
+	check(renegade.hp == 4, "raw blast damage ignores the stance")
+	reset_renegade()
+	renegade.state = Renegade.State.RECOVER
+	renegade.mark()
+	renegade.hit(2, 1, 0.0)
+	check(renegade.hp == 2 and renegade.marked_t == 0.0,
+		"mark boosts a hit through the open guard")
+
+	reset_renegade()
+	renegade._physics_process(0.1)
+	check(renegade.state == Renegade.State.STANCE, "renegade enters the stance in range")
+	renegade._physics_process(0.31)
+	check(renegade.state == Renegade.State.LUNGE, "stance turns into a lunge")
+	renegade._physics_process(0.51)
+	check(player.hp == 4 and renegade.state == Renegade.State.RECOVER,
+		"unparried lunge deals one damage and starts recovery")
+	renegade._physics_process(0.56)
+	renegade._physics_process(0.1)
+	renegade._physics_process(0.31)
+	check(renegade.state == Renegade.State.SPIN, "second stance attack is a spin")
+
+	reset_renegade()
+	renegade.state = Renegade.State.LUNGE
+	renegade.attack_dir = -1.0
+	renegade.facing = -1
+	player.parry_t = Player.PARRY_WINDOW
+	renegade._strike(true)
+	check(player.hp == 5 and is_equal_approx(player.ink, 80.0) and is_equal_approx(renegade.stun_t, 0.5),
+		"lunge can be parried for 20 ink and a half-second stun")
+	renegade._physics_process(0.51)
+	renegade._physics_process(0.6)
+	check(renegade.state == Renegade.State.APPROACH,
+		"parried renegade is open for half a second and then recovers")
+
+	reset_renegade()
+	renegade.state = Renegade.State.SPIN
+	renegade.attack_dir = -1.0
+	renegade.facing = -1
+	player.parry_t = Player.PARRY_WINDOW
+	renegade._strike(false)
+	check(player.hp == 5 and is_equal_approx(player.ink, 80.0) and is_equal_approx(renegade.stun_t, 0.5),
+		"spin can be parried for the same reward")
+
+	reset_renegade()
+	renegade.state = Renegade.State.SPIN
+	renegade.attack_dir = -1.0
+	renegade.facing = -1
+	player.position = Vector2(400, 297)
+	renegade._strike(false)
+	check(player.hp == 4, "spin hits a player behind the renegade")
+	reset_renegade()
+	renegade.state = Renegade.State.SPIN
+	renegade.attack_dir = -1.0
+	renegade.facing = -1
+	player.position = Vector2(400, 250)
+	renegade._strike(false)
+	check(player.hp == 5, "jump clears the spin")
+
+	reset_renegade()
+	renegade.state = Renegade.State.STANCE
+	player.weapon = WDB.get_weapon(&"weapon.blade")
+	await get_tree().physics_frame
+	check(player._try_attack(false), "light swing starts against the renegade")
+	player._strike()
+	check(renegade.hp == 5 and is_equal_approx(player.ink, 60.0)
+		and renegade.deflect_t > 0.0 and renegade.state == Renegade.State.LUNGE,
+		"player light hit is parried without ink")
+	reset_renegade()
+	renegade.state = Renegade.State.STANCE
+	player.weapon = WDB.get_weapon(&"weapon.blade")
+	player.ink = 100.0
+	await get_tree().physics_frame
+	check(player._try_attack(true), "heavy swing starts against the renegade")
+	player._strike()
+	check(renegade.hp == 3 and is_equal_approx(renegade.stun_t, 1.5)
+		and is_equal_approx(player.ink, 87.0),
+		"player heavy hit breaks the stance and earns heavy ink")
+	reset_renegade()
+	renegade.state = Renegade.State.STANCE
+	renegade.facing = 1
+	player.weapon = WDB.get_weapon(&"weapon.blade")
+	await get_tree().physics_frame
+	check(player._try_attack(false), "light swing starts behind the renegade")
+	player._strike()
+	check(renegade.hp == 4 and is_equal_approx(player.ink, 67.0),
+		"player light hit from behind bypasses the stance and earns ink")
+
+	reset_renegade()
+	renegade.state = Renegade.State.APPROACH
+	renegade.hit(1, 1, 0.0)
+	check(renegade.hp == 4 and renegade.state == Renegade.State.RECOVER,
+		"approach is open before the renegade takes its stance")
+	reset_renegade()
+	renegade.state = Renegade.State.LUNGE
+	renegade.hit(1, 1, 0.0)
+	check(renegade.hp == 4 and renegade.state == Renegade.State.RECOVER,
+		"light hit lands during the lunge telegraph")
+	reset_renegade()
+	renegade.attack_index = 1
+	renegade.state = Renegade.State.STANCE
+	renegade.state_t = 0.0
+	renegade._physics_process(0.01)
+	check(renegade.state == Renegade.State.SPIN, "second stance attack is the spin")
+
+	reset_renegade()
+	renegade.state = Renegade.State.RECOVER
+	renegade.hit(1, 1, 0.0)
+	renegade.hit(1, 1, 0.0)
+	check(renegade.hp == 3, "renegade takes damage while the guard is open")
+	renegade.hit(5, 1, 0.0)
+	check(renegade.dead, "renegade dies at zero HP")
 
 	print("ENEMIES: %d checks, %d failures" % [checks, failures])
 	get_tree().quit(1 if failures > 0 else 0)

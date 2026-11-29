@@ -193,6 +193,42 @@ func _ready() -> void:
 	await shot("blotter-broken")
 	check(not blotter_enemy.guard_up, "capture shows the broken shield")
 	blotter_enemy.queue_free()
+	var renegade_enemy := preload("res://scenes/actors/renegade.tscn").instantiate() as Renegade
+	renegade_enemy.position = flow.player.position + Vector2(260, 0)
+	flow.level.add_child(renegade_enemy)
+	renegade_enemy.set_physics_process(false)
+	renegade_enemy.target = flow.player
+	renegade_enemy.facing = -1
+	renegade_enemy.state = Renegade.State.STANCE
+	renegade_enemy.state_t = 0.1
+	renegade_enemy.queue_redraw()
+	flow.level.queue_redraw()
+	await frames(4)
+	await shot("renegade-stance")
+	check(renegade_enemy._guarding(), "capture shows the renegade stance")
+	renegade_enemy.state = Renegade.State.LUNGE
+	renegade_enemy.attack = Renegade.Attack.LUNGE
+	renegade_enemy.attack_t = 0.5
+	renegade_enemy.attack_dir = -1.0
+	renegade_enemy.queue_redraw()
+	await frames(3)
+	await shot("renegade-lunge")
+	check(renegade_enemy.attack_t > 0.0 and not renegade_enemy._guarding(),
+		"capture shows the unguarded renegade lunge telegraph")
+	renegade_enemy.state = Renegade.State.SPIN
+	renegade_enemy.attack = Renegade.Attack.SPIN
+	renegade_enemy.attack_t = 0.45
+	renegade_enemy.queue_redraw()
+	await frames(3)
+	await shot("renegade-spin")
+	check(renegade_enemy.state == Renegade.State.SPIN, "capture shows the renegade spin")
+	renegade_enemy.state = Renegade.State.STANCE
+	renegade_enemy.hit(2, 1, 0.0, false, true)
+	await frames(3)
+	await shot("renegade-broken")
+	check(renegade_enemy.guard_break_t > 0.0 and not renegade_enemy._guarding(),
+		"capture shows the broken renegade stance")
+	renegade_enemy.queue_free()
 	var smudge_enemy := preload("res://scenes/actors/smudge.tscn").instantiate() as Smudge
 	smudge_enemy.position = flow.player.position + Vector2(170, -120)
 	flow.level.add_child(smudge_enemy)

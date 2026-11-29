@@ -35,6 +35,13 @@
       "type": "EntityDef",
       "version": 1
     },
+    "enemy.renegade": {
+      "category": 0,
+      "hash": "af51fa5374840d2367fe16bb9f44af0f6a90c25c23db34e02b77f30c82542a3f",
+      "path": "res://content/entities/enemy_renegade.tres",
+      "type": "EntityDef",
+      "version": 1
+    },
     "enemy.sentry": {
       "category": 0,
       "hash": "94a1054bc782647abedf5138ddb87edebb0f605262f32842b051702257967ee4",
