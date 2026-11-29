@@ -6,6 +6,7 @@ extends CharacterBody2D
 ## Настройки приходят из карточки EntityDef.
 
 signal died(blot: Blot)
+signal mark_blast(hits: int)
 signal split(pos: Vector2, def_id: StringName)
 
 const GRAVITY := 1900.0
@@ -27,6 +28,7 @@ var chase_range := 520.0
 var touch_damage := 1
 var parryable_melee := true
 var stun_t := 0.0
+var marked_t := 0.0
 var attack_t := 0.0
 ## 0 — делится при смерти, 1 — уже нет.
 var generation := 0
@@ -86,6 +88,7 @@ func _physics_process(delta: float) -> void:
 	hit_t = maxf(0.0, hit_t - delta)
 	touch_cd = maxf(0.0, touch_cd - delta)
 	hop_t = maxf(0.0, hop_t - delta)
+	marked_t = maxf(0.0, marked_t - delta)
 	if stun_t > 0.0:
 		stun_t = maxf(0.0, stun_t - delta)
 		velocity = Vector2.ZERO
@@ -138,9 +141,21 @@ func on_parried(duration: float) -> void:
 	queue_redraw()
 
 
-func hit(damage: int, from_dir: int, knock: float = KNOCKBACK) -> void:
+## Ставит зачёркивание: следующий удар по врагу сильнее, смерть даёт взрыв.
+func mark(duration := CombatMark.TIME) -> void:
 	if dead:
 		return
+	marked_t = maxf(marked_t, duration)
+	queue_redraw()
+
+
+func hit(damage: int, from_dir: int, knock: float = KNOCKBACK, raw := false) -> void:
+	if dead:
+		return
+	var marked := marked_t > 0.0
+	if marked and not raw:
+		marked_t = 0.0
+		damage = CombatMark.boosted(damage)
 	hp -= damage
 	InkFx.text_fx(global_position.x, global_position.y - 30, "-%d" % damage, 20, InkR.RED, false)
 	InkFx.ink_burst(global_position.x, global_position.y, 9, 150, [InkR.INK, InkR.RED], 4, false, null, 0, 0, 1000, global_position.y + 25)
@@ -150,6 +165,10 @@ func hit(damage: int, from_dir: int, knock: float = KNOCKBACK) -> void:
 	if hp <= 0:
 		InkFx.ink_burst(global_position.x, global_position.y, 22, 260, null, 6, true, null, 0, 0, 1000, global_position.y + 25)
 		dead = true
+		if marked or marked_t > 0.0:
+			var hits := CombatMark.blast(self)
+			if hits > 0:
+				mark_blast.emit(hits)
 		# Сначала просим уровень создать детей, потом сообщаем о смерти:
 		# иначе «зал очищен» сработает раньше, чем появятся малые кляксы.
 		if splits and generation == 0:
@@ -199,6 +218,8 @@ func _draw() -> void:
 			2.2, InkR.INK, 0.7, 0.5)
 
 	InkR.restore()
+	if marked_t > 0.0:
+		CombatMark.draw_slash(self, Vector2(-16, -11), Vector2(15, 12))
 	if stun_t > 0.0:
 		CombatFx.parry_outline(self, Vector2(25, 25))
 	if parryable_melee and attack_t > 0.0:

@@ -6,6 +6,7 @@ extends CharacterBody2D
 ## Настройки приходят из карточки EntityDef.
 
 signal died(sentry: Sentry)
+signal mark_blast(hits: int)
 
 const BOLT_SCENE := preload("res://scenes/actors/ink_bolt.tscn")
 
@@ -24,6 +25,7 @@ var chase_range := 700.0
 var bolt_damage := 1
 var parryable_projectile := true
 var stun_t := 0.0
+var marked_t := 0.0
 
 var hp := 3
 var target: Player
@@ -79,6 +81,7 @@ func _physics_process(delta: float) -> void:
 	_wob += delta
 	recoil_t = maxf(0.0, recoil_t - delta)
 	hit_t = maxf(0.0, hit_t - delta)
+	marked_t = maxf(0.0, marked_t - delta)
 	if stun_t > 0.0:
 		stun_t = maxf(0.0, stun_t - delta)
 		queue_redraw()
@@ -118,9 +121,21 @@ func on_parried(duration: float) -> void:
 	queue_redraw()
 
 
-func hit(damage: int, from_dir: int, knock: float = KNOCKBACK) -> void:
+## Ставит зачёркивание: следующий удар по врагу сильнее, смерть даёт взрыв.
+func mark(duration := CombatMark.TIME) -> void:
 	if dead:
 		return
+	marked_t = maxf(marked_t, duration)
+	queue_redraw()
+
+
+func hit(damage: int, from_dir: int, knock: float = KNOCKBACK, raw := false) -> void:
+	if dead:
+		return
+	var marked := marked_t > 0.0
+	if marked and not raw:
+		marked_t = 0.0
+		damage = CombatMark.boosted(damage)
 	hp -= damage
 	InkFx.text_fx(global_position.x, global_position.y - 30, "-%d" % damage, 20, InkR.RED, false)
 	InkFx.ink_burst(global_position.x, global_position.y, 9, 150, [InkR.INK, InkR.RED], 4, false, null, 0, 0, 1000, global_position.y + 25)
@@ -129,6 +144,10 @@ func hit(damage: int, from_dir: int, knock: float = KNOCKBACK) -> void:
 	if hp <= 0:
 		InkFx.ink_burst(global_position.x, global_position.y, 22, 260, null, 6, true, null, 0, 0, 1000, global_position.y + 25)
 		dead = true
+		if marked or marked_t > 0.0:
+			var hits := CombatMark.blast(self)
+			if hits > 0:
+				mark_blast.emit(hits)
 		died.emit(self)
 		queue_free()
 
@@ -154,6 +173,8 @@ func _draw() -> void:
 	InkR.t_scale(1.0 + recoil_t * 0.4, 1.0 - recoil_t * 0.3)
 	_visual.draw()
 	InkR.restore()
+	if marked_t > 0.0:
+		CombatMark.draw_slash(self, Vector2(-20, -16), Vector2(18, 12))
 	if stun_t > 0.0:
 		CombatFx.parry_outline(self, Vector2(30, 30))
 	if recoil_t > 0:

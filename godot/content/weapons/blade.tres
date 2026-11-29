@@ -14,6 +14,7 @@ cooldown = 0.10
 reach = Vector2(66, 58)
 knockback = 280.0
 hit_both_sides = false
+heavy_marks = true
 ink = Color(0.611765, 0.121569, 0.141176, 1)
 swing_radius = 57.0
 swing_width = 20.0

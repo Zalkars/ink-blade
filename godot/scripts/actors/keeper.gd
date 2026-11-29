@@ -10,6 +10,7 @@ extends CharacterBody2D
 ## Фаза 2: волна в обе стороны, дождь чернил, короче замах и длиннее окно.
 
 signal died(keeper: Keeper)
+signal mark_blast(hits: int)
 signal summon(pos: Vector2, def_id: StringName, count: int)
 signal phase_changed(phase: int)
 
@@ -44,6 +45,7 @@ var parryable_melee := true
 var parryable_projectile := true
 var stun_t := 0.0
 var touch_windup := 0.0
+var marked_t := 0.0
 
 var hp := 40
 var phase := 1
@@ -124,6 +126,7 @@ func _physics_process(delta: float) -> void:
 	_t += delta
 	hit_t = maxf(0.0, hit_t - delta)
 	clang_t = maxf(0.0, clang_t - delta)
+	marked_t = maxf(0.0, marked_t - delta)
 	touch_cd = maxf(0.0, touch_cd - delta)
 	if stun_t > 0.0:
 		stun_t = maxf(0.0, stun_t - delta)
@@ -359,14 +362,26 @@ func _floor_below(x: float) -> float:
 	return global_position.y + 60.0
 
 
+## Ставит зачёркивание: следующий удар по врагу сильнее, смерть даёт взрыв.
+func mark(duration := CombatMark.TIME) -> void:
+	if dead:
+		return
+	marked_t = maxf(marked_t, duration)
+	queue_redraw()
+
+
 ## Печать принимает урон только открытой. Тяжёлый удар (кисть) ломает её быстрее.
-func hit(amount: int, from_dir: int, knock: float = KNOCKBACK) -> void:
+func hit(amount: int, from_dir: int, knock: float = KNOCKBACK, raw := false) -> void:
 	if dead:
 		return
 	if not seal_open:
 		clang_t = 0.2
 		velocity.x = from_dir * 24.0
 		return
+	var marked := marked_t > 0.0
+	if marked and not raw:
+		marked_t = 0.0
+		amount = CombatMark.boosted(amount)
 	var dealt := amount + (1 if amount >= 3 else 0)
 	hp -= dealt
 	InkFx.text_fx(global_position.x, global_position.y - 30, "-%d" % dealt, 20, InkR.RED, false)
@@ -374,6 +389,10 @@ func hit(amount: int, from_dir: int, knock: float = KNOCKBACK) -> void:
 	hit_t = HURT_TIME
 	velocity.x = from_dir * knock
 	if hp <= 0:
+		if marked or marked_t > 0.0:
+			var hits := CombatMark.blast(self)
+			if hits > 0:
+				mark_blast.emit(hits)
 		_die()
 		return
 	if phase == 1 and hp <= max_hp / 2:
@@ -498,6 +517,8 @@ func _draw() -> void:
 		var lx := slam_x - global_position.x
 		draw_line(Vector2(lx, -540.0), Vector2(lx, 20.0), Color(RED, 0.45), 2.0)
 		draw_line(Vector2(lx - 10.0, 20.0), Vector2(lx + 10.0, 20.0), Color(RED, 0.7), 3.0)
+	if marked_t > 0.0:
+		CombatMark.draw_slash(self, Vector2(-27, -52), Vector2(24, 16))
 	if stun_t > 0.0:
 		CombatFx.parry_outline(self, Vector2(62, 62))
 	if parryable_melee and touch_windup > 0.0:

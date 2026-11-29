@@ -100,13 +100,13 @@
   "schema": 1,
   "weapons": {
     "weapon.blade": {
-      "hash": "6be082c85879d4493a71dcb9eca304fa70a2982ad3f76bbb97079cb2850655f0",
+      "hash": "878b98ef50e6ca069b5f20b9638473f5cb9d14c45474d6b52ce711dd6052e230",
       "order": 0,
       "path": "res://content/weapons/blade.tres",
       "type": "WeaponDef"
     },
     "weapon.brush": {
-      "hash": "5d45c3fcf14cd9603beb116ec2aa3a557183141e026012f7cbcf34c182c443c8",
+      "hash": "464f72f7c5cadccc19af9e9d5a54f00fae7521cff96f953b955b50e0fb22749b",
       "order": 1,
       "path": "res://content/weapons/brush.tres",
       "type": "WeaponDef"

@@ -162,6 +162,19 @@ func _ready() -> void:
 	flow.hud.queue_redraw()
 	await shot("parry-success")
 	parry_enemy.queue_free()
+	var mark_enemy := preload("res://scenes/actors/grunt.tscn").instantiate() as Grunt
+	mark_enemy.position = flow.player.position + Vector2(110, 0)
+	flow.level.add_child(mark_enemy)
+	mark_enemy.set_physics_process(false)
+	mark_enemy.target = flow.player
+	mark_enemy.facing = -1
+	mark_enemy.mark()
+	mark_enemy.queue_redraw()
+	flow.level.queue_redraw()
+	await frames(4)
+	await shot("mark")
+	check(mark_enemy.marked_t > 0.0, "capture shows a marked enemy")
+	mark_enemy.queue_free()
 	flow.hud.set_process(true)
 	flow.player.hp = 3
 	flow.player.ink = 54

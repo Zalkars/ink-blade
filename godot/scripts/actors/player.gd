@@ -597,6 +597,8 @@ func _strike() -> void:
 				if fl != null:
 					fl.add_combo()
 					fl.freeze(0.075 if (swing_heavy or swing_damage >= 2 or hp_after <= 0) else 0.055)
+				if hp_after > 0 and _strike_marks() and body.has_method("mark"):
+					body.mark()
 				if attack_dir == "down":
 					velocity.y = -660
 					air_dash = true
@@ -624,6 +626,21 @@ func _strike() -> void:
 
 func _add_ink(amount: float) -> void:
 	ink = clampf(ink + amount, 0.0, max_ink)
+
+
+## Публичное начисление для взрыва метки: уровень не трогает приватный метод.
+func gain_ink(amount: float) -> void:
+	_add_ink(amount)
+
+
+## Метку ставят третий удар клинка и тяжёлые удары с heavy_marks.
+func _strike_marks() -> bool:
+	if weapon == null:
+		return false
+	if swing_heavy:
+		return weapon.heavy_marks
+	return String(weapon.id) == "weapon.blade" and attack_step == 3
+
 
 ## Only explicitly tagged attacks can parry. Old damage callers remain hazards.
 func try_parry(kind: StringName, source: Node = null) -> bool:

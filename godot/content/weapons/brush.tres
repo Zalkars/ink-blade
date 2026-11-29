@@ -20,6 +20,7 @@ heavy_active = 0.36
 heavy_cooldown = 0.26
 heavy_reach = Vector2(84, 64)
 heavy_ink_cost = 25
+heavy_marks = true
 ink = Color(0.09, 0.07, 0.06, 1)
 swing_radius = 54.0
 swing_width = 6.0

@@ -563,6 +563,8 @@ func _add_enemy(spec: Dictionary, index: int = 0) -> void:
 	node.add_to_group("enemies")
 	if node.has_signal("died"):
 		node.died.connect(_on_enemy_died)
+	if node.has_signal("mark_blast"):
+		node.mark_blast.connect(award_mark_blast)
 	# Клякса просит уровень создать детей ДО сигнала смерти,
 	# иначе «зал очищен» сработает раньше, чем появятся малые.
 	if node.has_signal("split"):
@@ -689,6 +691,13 @@ func _on_enemy_died(node: Node) -> void:
 	enemy_died.emit(placement_id)
 	if enemies.is_empty():
 		cleared.emit()
+
+
+## Награда за взрыв зачёркивания: +10 чернил, если взрыв задел хотя бы одного врага.
+func award_mark_blast(hits: int) -> void:
+	if hits <= 0 or _player == null or not is_instance_valid(_player):
+		return
+	_player.gain_ink(CombatMark.INK_REWARD)
 
 
 func camera_limits() -> Dictionary:
