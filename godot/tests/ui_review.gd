@@ -193,6 +193,38 @@ func _ready() -> void:
 	await shot("blotter-broken")
 	check(not blotter_enemy.guard_up, "capture shows the broken shield")
 	blotter_enemy.queue_free()
+	var smudge_enemy := preload("res://scenes/actors/smudge.tscn").instantiate() as Smudge
+	smudge_enemy.position = flow.player.position + Vector2(170, -120)
+	flow.level.add_child(smudge_enemy)
+	smudge_enemy.set_physics_process(false)
+	smudge_enemy.target = flow.player
+	smudge_enemy.state = Smudge.State.CAST
+	var platform_index := int(flow.level.nearest_platform(
+		flow.player.position + Vector2(150, -90), 300.0, flow.player.position.y - 8.0))
+	if platform_index >= 0:
+		smudge_enemy.target_platform = platform_index
+		smudge_enemy.target_pos = flow.level.platform_rect(platform_index).get_center()
+	else:
+		smudge_enemy.target_pos = flow.player.position + Vector2(150, -90)
+	smudge_enemy.cooldown_t = 1.0
+	smudge_enemy.queue_redraw()
+	flow.level.queue_redraw()
+	await frames(4)
+	await shot("smudge-cast")
+	check(smudge_enemy.state == Smudge.State.CAST, "capture shows smudge winding up")
+	smudge_enemy.state = Smudge.State.HOVER
+	smudge_enemy.queue_redraw()
+	await frames(3)
+	await shot("smudge")
+	check(smudge_enemy.state == Smudge.State.HOVER, "capture shows smudge hovering")
+	if platform_index >= 0:
+		flow.level.erase_platform(platform_index, 4.0)
+		await frames(3)
+		await shot("smudge-erased")
+		check(flow.level.is_platform_erased(platform_index), "capture hides the erased shelf")
+		flow.level._tick_erased_platforms(4.1)
+		await frames(2)
+	smudge_enemy.queue_free()
 	flow.hud.set_process(true)
 	flow.player.hp = 3
 	flow.player.ink = 54

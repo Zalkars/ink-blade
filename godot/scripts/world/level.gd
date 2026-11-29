@@ -38,6 +38,12 @@ var boss: Keeper
 var tile_layer: TileMapLayer
 var one_way_cells := 0
 var _one_way_tiles: Dictionary[Vector2i, Vector2i] = {}
+var _platform_rects: Array[Rect2] = []
+var _platform_cells: Array = []
+## Индекс платформы -> сколько секунд она ещё стёрта.
+var _erased_platforms: Dictionary = {}
+## Клетка -> индекс стёртой платформы, чтобы вернуть её по таймеру.
+var _erased_cells: Dictionary = {}
 var enemies_enabled := true
 var _platforms_enabled := true
 var _background_enabled := true
@@ -133,8 +139,11 @@ class _PlatformLayer extends Node2D:
 		InkR.init_static()
 		InkR.set_canvas(self)
 		InkR.begin_frame(0.0)
-		for spec in owner_level.data.get("one_ways", []):
-			LevelDecor.draw_surface(owner_level._rect_of(spec), true, owner_level.bounds)
+		var specs: Array = owner_level.data.get("one_ways", [])
+		for i in specs.size():
+			if owner_level.is_platform_erased(i):
+				continue
+			LevelDecor.draw_surface(owner_level._rect_of(specs[i]), true, owner_level.bounds)
 
 
 class _DynamicDecorLayer extends Node2D:
@@ -433,7 +442,8 @@ static func move_ground_enemy(enemy: CharacterBody2D) -> void:
 	enemy.move_and_slide()
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
+	_tick_erased_platforms(delta)
 	if _player == null or not is_instance_valid(_player):
 		return
 	for spec in triggers:
@@ -482,15 +492,18 @@ func _build_tiles() -> void:
 		_paint_rect(_rect_of(solid), false)
 
 	for plat in data.get("one_ways", []):
-		_paint_rect(_rect_of(plat), true)
+		var rect := _rect_of(plat)
+		_platform_rects.append(rect)
+		_platform_cells.append(_paint_rect(rect, true))
 
 
-func _paint_rect(rect: Rect2, one_way: bool) -> void:
+func _paint_rect(rect: Rect2, one_way: bool) -> Array[Vector2i]:
 	var tile := float(InkTileset.SIZE)
 	var x0 := int(round(rect.position.x / tile))
 	var y0 := int(round(rect.position.y / tile))
 	var x1 := int(round(rect.end.x / tile))
 	var y1 := int(round(rect.end.y / tile))
+	var cells: Array[Vector2i] = []
 	for ty in range(y0, y1):
 		for tx in range(x0, x1):
 			var cell := Vector2i(tx, ty)
@@ -501,6 +514,100 @@ func _paint_rect(rect: Rect2, one_way: bool) -> void:
 					_one_way_tiles[cell] = tile_layer.get_cell_atlas_coords(cell)
 				one_way_cells += 1
 			tile_layer.set_cell(cell, 0, atlas)
+			cells.append(cell)
+	return cells
+
+
+## Ближайшая односторонняя платформа к точке в радиусе; -1, если нет.
+## above_y ограничивает выбор платформами не ниже этой линии (цель прыжка).
+func nearest_platform(point: Vector2, radius: float, above_y: float = INF) -> int:
+	var best := -1
+	var best_d := radius
+	for i in _platform_rects.size():
+		var rect := _platform_rects[i]
+		if _erased_platforms.has(i):
+			continue
+		if rect.position.y > above_y:
+			continue
+		var closest := Vector2(
+			clampf(point.x, rect.position.x, rect.end.x),
+			clampf(point.y, rect.position.y, rect.end.y))
+		var distance := point.distance_to(closest)
+		if distance <= best_d:
+			best_d = distance
+			best = i
+	return best
+
+
+func platform_rect(index: int) -> Rect2:
+	if index < 0 or index >= _platform_rects.size():
+		return Rect2()
+	return _platform_rects[index]
+
+
+func is_platform_erased(index: int) -> bool:
+	return _erased_platforms.has(index)
+
+
+func platform_count() -> int:
+	return _platform_rects.size()
+
+
+func erased_platform_count() -> int:
+	return _erased_platforms.size()
+
+
+## Стирает платформу целиком на seconds секунд: исчезают и коллизия, и рисунок.
+func erase_platform(index: int, seconds: float = 4.0) -> bool:
+	if tile_layer == null or index < 0 or index >= _platform_cells.size():
+		return false
+	if _erased_platforms.has(index):
+		return false
+	_erased_platforms[index] = maxf(0.1, seconds)
+	for cell in _platform_cells[index]:
+		if _erased_cells.has(cell):
+			continue
+		_erased_cells[cell] = index
+		tile_layer.erase_cell(cell)
+	if _platform_art != null:
+		_platform_art.queue_redraw()
+	return true
+
+
+func _restore_platform(index: int) -> void:
+	if not _erased_platforms.has(index):
+		return
+	_erased_platforms.erase(index)
+	for cell in _platform_cells[index]:
+		if int(_erased_cells.get(cell, -1)) != index:
+			continue
+		_erased_cells.erase(cell)
+		_apply_one_way_cell(cell)
+	if _platform_art != null:
+		_platform_art.queue_redraw()
+
+
+func _tick_erased_platforms(delta: float) -> void:
+	for index in _erased_platforms.keys():
+		if not _erased_platforms.has(index):
+			continue
+		_erased_platforms[index] = float(_erased_platforms[index]) - delta
+		if float(_erased_platforms[index]) <= 0.0:
+			_restore_platform(int(index))
+
+
+## Возвращает клетку односторонней платформы в состояние текущего режима.
+## Стёртые Помаркой клетки не трогает: они вернутся по своему таймеру.
+func _apply_one_way_cell(cell: Vector2i) -> void:
+	if _erased_cells.has(cell):
+		return
+	var atlas := Vector2i(InkTileset.ONE_WAY, 0)
+	if not _platforms_enabled:
+		atlas = _one_way_tiles.get(cell, Vector2i(-1, -1))
+	if atlas == Vector2i(-1, -1):
+		tile_layer.erase_cell(cell)
+	else:
+		tile_layer.set_cell(cell, 0, atlas)
 
 
 func set_debug_environment(show_enemies: bool, show_platforms: bool, show_background: bool) -> void:
@@ -513,11 +620,7 @@ func set_debug_environment(show_enemies: bool, show_platforms: bool, show_backgr
 	if _platforms_enabled != show_platforms:
 		_platforms_enabled = show_platforms
 		for cell in _one_way_tiles:
-			var atlas := Vector2i(InkTileset.ONE_WAY, 0) if show_platforms else _one_way_tiles[cell]
-			if atlas == Vector2i(-1, -1):
-				tile_layer.erase_cell(cell)
-			else:
-				tile_layer.set_cell(cell, 0, atlas)
+			_apply_one_way_cell(cell)
 	_background_enabled = show_background
 	_backdrop.visible = show_background
 	_dynamic.visible = show_background

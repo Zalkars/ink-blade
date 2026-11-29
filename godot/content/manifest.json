@@ -41,6 +41,13 @@
       "path": "res://content/entities/enemy_sentry.tres",
       "type": "EntityDef",
       "version": 1
+    },
+    "enemy.smudge": {
+      "category": 0,
+      "hash": "f137a0aa095e27a0c43b22d49afb3e8806a34680e0fc67e77d75ea9211efdb7e",
+      "path": "res://content/entities/enemy_smudge.tres",
+      "type": "EntityDef",
+      "version": 1
     }
   },
   "level_index_hash": "ed6c6816ebb65aa774d5565a68803fb6e09efd1c84eb6c5dff5702a0418fd17e",

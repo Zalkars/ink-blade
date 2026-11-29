@@ -18,6 +18,7 @@ var failures := 0
 var room: TestRoom
 var player: Player
 var blotter: Blotter
+var smudge: Smudge
 
 func check(ok: bool, label: String) -> void:
 	checks += 1
@@ -91,6 +92,60 @@ func _ready() -> void:
 		"card uses the SHIELDER role")
 	check(def != null and def.tags.has("shield") and def.display_name_key == "entity.blotter.name",
 		"card is tagged and localised")
+
+	room.data = {"one_ways": [
+		{"x": 500, "y": 240, "w": 128, "h": 32},
+		{"x": 760, "y": 240, "w": 128, "h": 32},
+	]}
+	room._build_tiles()
+	check(room.platform_count() == 2, "test room builds two one-way platforms")
+	check(room.spawn_enemy("enemy.smudge", Vector2(450, 180)), "smudge card spawns through the level")
+	smudge = room.enemies.back()
+	smudge.set_physics_process(false)
+	smudge.target = player
+	var smudge_def := DB.get_def(&"enemy.smudge")
+	check(smudge.max_hp == 2 and smudge.touch_damage == 0,
+		"smudge card has 2 HP and deals no damage")
+	check(smudge_def != null and smudge_def.ai_profile.kind == AIProfile.Kind.DISRUPTOR,
+		"smudge card uses the DISRUPTOR role")
+	check(smudge_def != null and smudge_def.tags.has("air")
+		and smudge_def.display_name_key == "entity.smudge.name",
+		"smudge card is tagged and localised")
+	check(smudge._pick_platform() == 0, "smudge picks the shelf ahead of the player")
+	smudge._start_cast()
+	var cell: Vector2i = room._platform_cells[0][0]
+	smudge._cast(0.81)
+	check(room.is_platform_erased(0) and room.erased_platform_count() == 1,
+		"smudge erases one platform")
+	check(room.tile_layer.get_cell_atlas_coords(cell) == Vector2i(-1, -1),
+		"erased platform loses its collision tile")
+	check(room.data.one_ways.size() == 2 and int(room.data.one_ways[0].w) == 128,
+		"erasing does not rewrite level geometry")
+	check(smudge.state == Smudge.State.FLEE and smudge.cooldown_t > 4.0,
+		"after erasing smudge flees and waits for a cooldown")
+	check(smudge._pick_platform() == -1 or smudge._pick_platform() != 0,
+		"smudge does not pick the same shelf while it is still erased")
+	var flee_x := smudge.global_position.x
+	smudge._physics_process(0.2)
+	check(smudge.global_position.x > flee_x, "smudge moves away from the player while fleeing")
+	room._tick_erased_platforms(3.9)
+	check(room.is_platform_erased(0), "platform stays erased before four seconds")
+	room._tick_erased_platforms(0.11)
+	check(not room.is_platform_erased(0)
+		and room.tile_layer.get_cell_atlas_coords(cell) == Vector2i(InkTileset.ONE_WAY, 0),
+		"platform and collision return after four seconds")
+	smudge.state = Smudge.State.HOVER
+	smudge.cooldown_t = 0.0
+	smudge.global_position = Vector2(450, 180)
+	smudge._physics_process(0.1)
+	check(smudge.state == Smudge.State.CAST, "smudge starts erasing by itself")
+	smudge._physics_process(0.81)
+	check(room.is_platform_erased(0), "automatic cast erases the shelf")
+	room._tick_erased_platforms(4.1)
+	smudge.hit(1, 1, 0.0)
+	check(smudge.hp == 1, "smudge takes damage from a light hit")
+	smudge.hit(1, 1, 0.0)
+	check(smudge.dead, "second light hit kills smudge")
 
 	blotter.hit(2, 1, 0.0)
 	check(blotter.hp == 6 and blotter.guard_up and blotter.block_t > 0.0,
