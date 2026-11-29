@@ -20,6 +20,7 @@ var player: Player
 var blotter: Blotter
 var smudge: Smudge
 var renegade: Renegade
+var worm: Worm
 
 func check(ok: bool, label: String) -> void:
 	checks += 1
@@ -88,6 +89,32 @@ func reset_renegade() -> void:
 	player.dash_t = 0.0
 	player.parry_t = 0.0
 	player.iframes = 0.0
+
+
+func reset_worm() -> void:
+	worm.hp = worm.max_hp
+	worm.dead = false
+	worm.state = Worm.State.BURIED
+	worm.state_t = Worm.BURROW_DELAY
+	worm.rise = 0.0
+	worm.emerge_pos = Vector2(340, 300)
+	worm.hit_t = 0.0
+	worm.marked_t = 0.0
+	worm._struck = false
+	worm.collision_layer = 0
+	worm.target = player
+	worm.position = Vector2(340, 300)
+	player.position = Vector2(300, 297)
+	player.facing = 1
+	player.hp = 5
+	player.ink = 60.0
+	player.attack_t = 0.0
+	player.attack_cd = 0.0
+	player.hurt_t = 0.0
+	player.dash_t = 0.0
+	player.parry_t = 0.0
+	player.iframes = 0.0
+
 
 
 func _ready() -> void:
@@ -278,6 +305,28 @@ func _ready() -> void:
 		"renegade card is tagged and localised")
 	check(is_equal_approx(renegade.lunge_time, 0.5), "card gives the lunge a half-second telegraph")
 
+	check(room.spawn_enemy("enemy.worm", Vector2(600, 300)), "worm card spawns through the level")
+	worm = room.enemies.back() as Worm
+	worm.set_physics_process(false)
+	var worm_def := DB.get_def(&"enemy.worm")
+	check(worm.max_hp == 3 and worm.touch_damage == 1,
+		"worm card has 3 HP and 1 damage")
+	check(is_equal_approx(worm.emerge_time, 0.6) and not worm.parryable_melee,
+		"card gives the worm a 0.6 s dust warning and an unparryable bite")
+	check(worm_def != null and worm_def.ai_profile.kind == AIProfile.Kind.BURROWER,
+		"worm card uses the BURROWER role")
+	check(worm_def != null and worm_def.tags.has("burrower") and worm_def.tags.has("ambush")
+		and worm_def.display_name_key == "entity.worm.name",
+		"worm card is tagged and localised")
+	check(L10N.t("entity.worm.name") != "entity.worm.name",
+		"worm display name resolves through the catalogue")
+	var ru := JSON.parse_string(FileAccess.get_file_as_string("res://locale/ru.json")) as Dictionary
+	var en := JSON.parse_string(FileAccess.get_file_as_string("res://locale/en.json")) as Dictionary
+	var ru_strings: Dictionary = ru.get("strings", {})
+	var en_strings: Dictionary = en.get("strings", {})
+	check(ru_strings.get("entity.worm.name", "") != "" and en_strings.get("entity.worm.name", "") != "",
+		"worm name is written in both locale files")
+
 	reset_renegade()
 	renegade.state = Renegade.State.STANCE
 	renegade.hit(2, 1, 0.0)
@@ -424,6 +473,135 @@ func _ready() -> void:
 	check(renegade.hp == 3, "renegade takes damage while the guard is open")
 	renegade.hit(5, 1, 0.0)
 	check(renegade.dead, "renegade dies at zero HP")
+
+	reset_worm()
+	check(worm.state == Worm.State.BURIED and not worm.is_exposed() and worm.collision_layer == 0
+		and is_equal_approx(worm.state_t, Worm.BURROW_DELAY),
+		"worm starts buried and cannot be hit")
+	worm.hit(2, 1, 0.0)
+	check(worm.hp == 3, "buried worm ignores damage")
+	worm._physics_process(0.1)
+	check(worm.state == Worm.State.BURIED,
+		"worm waits a short delay under the surface before hunting")
+	worm._physics_process(0.02)
+	check(worm.global_position.x < 340.0 and worm.state == Worm.State.BURIED,
+		"buried worm moves under the player")
+	reset_worm()
+	worm.state_t = 0.0
+	player.position = Vector2(340, 220)
+	worm._physics_process(0.1)
+	check(worm.state == Worm.State.BURIED,
+		"worm does not ambush a player on another floor")
+	player.position = Vector2(340, 300)
+	reset_worm()
+	worm.state_t = 0.0
+	worm._physics_process(0.1)
+	check(worm.state == Worm.State.TELEGRAPH and is_equal_approx(worm.state_t, 0.6)
+		and is_equal_approx(worm.emerge_pos.x, 300.0) and not worm.is_exposed(),
+		"worm pins the player position for the 0.6 s dust warning")
+	var pinned_x := worm.global_position.x
+	worm._physics_process(0.1)
+	check(is_equal_approx(worm.global_position.x, pinned_x) and not worm.is_exposed(),
+		"worm stays put and invulnerable during the dust warning")
+	player.position = Vector2(500, 297)
+	worm._physics_process(0.51)
+	check(worm.state == Worm.State.EMERGE and not worm.is_exposed() and worm.collision_layer == 4,
+		"worm starts below ground when the dust ends")
+	worm._physics_process(0.12)
+	check(worm.is_exposed() and player.hp == 5,
+		"worm becomes vulnerable only as it rises")
+	worm._physics_process(0.11)
+	check(worm.state == Worm.State.SURFACE and player.hp == 5,
+		"moving out of the dust makes the bite miss")
+
+	reset_worm()
+	worm.state_t = 0.0
+	worm._physics_process(0.1)
+	worm._physics_process(0.61)
+	worm._physics_process(0.23)
+	check(player.hp == 4 and worm.state == Worm.State.SURFACE,
+		"standing in the dust takes one bite and exposes the worm")
+	worm._physics_process(0.23)
+	check(player.hp == 4, "one emerge cannot bite twice")
+	reset_worm()
+	worm.position = Vector2(300, 300)
+	worm.state = Worm.State.EMERGE
+	worm.state_t = 0.1
+	worm.rise = 0.5
+	worm.collision_layer = 4
+	player.parry_t = Player.PARRY_WINDOW
+	worm._bite()
+	check(player.hp == 4 and is_equal_approx(player.ink, 40.0),
+		"worm bite cannot be parried and spills ink")
+
+	reset_worm()
+	worm.state = Worm.State.SURFACE
+	worm.state_t = 1.2
+	worm.rise = 1.0
+	worm.collision_layer = 4
+	worm.mark()
+	worm.hit(1, 1, 0.0)
+	check(worm.hp == 1 and worm.marked_t == 0.0,
+		"mark boosts a hit on the surfaced worm")
+	reset_worm()
+	worm.state = Worm.State.EMERGE
+	worm.state_t = 0.1
+	worm.rise = 0.5
+	worm.collision_layer = 4
+	worm.hit(1, 1, 0.0)
+	check(worm.state == Worm.State.SURFACE and is_equal_approx(worm.rise, 1.0)
+		and is_equal_approx(worm.state_t, Worm.SURFACE_TIME),
+		"hitting a rising worm finishes its emergence")
+	reset_worm()
+	worm.state = Worm.State.SURFACE
+	worm.state_t = 1.2
+	worm.rise = 1.0
+	worm.collision_layer = 4
+	player.position = Vector2(340, 240)
+	player.weapon = WDB.get_weapon(&"weapon.blade")
+	player.attack_dir = "down"
+	player.attack_t = 0.2
+	player.attack_windup = 0.0
+	player.attack_facing = 1
+	player.swing_reach = Vector2(66, 58)
+	player._struck = false
+	player._hit_targets.clear()
+	await get_tree().physics_frame
+	player._strike()
+	check(worm.hp == 2, "down attack from above hits the surfaced worm")
+
+	reset_worm()
+	worm.state = Worm.State.SURFACE
+	worm.state_t = 0.0
+	worm.rise = 1.0
+	worm.collision_layer = 4
+	worm._physics_process(0.01)
+	check(worm.state == Worm.State.BURIED and worm.collision_layer == 0,
+		"worm burrows again after its surface window")
+	worm.hit(1, 1, 0.0)
+	check(worm.hp == 3, "worm is invulnerable again after burrowing")
+	reset_worm()
+	worm.on_parried(0.5)
+	check(worm.state == Worm.State.BURIED and worm.collision_layer == 0,
+		"parry cannot expose a buried worm")
+
+	reset_worm()
+	worm.state_t = 0.0
+	worm._physics_process(0.1)
+	worm._physics_process(0.61)
+	worm._physics_process(0.23)
+	check(worm.state == Worm.State.SURFACE, "worm cycle reaches the surface")
+	worm._physics_process(1.21)
+	check(worm.state == Worm.State.BURIED, "worm cycle returns underground")
+
+	reset_worm()
+	worm.state = Worm.State.SURFACE
+	worm.state_t = 1.2
+	worm.rise = 1.0
+	worm.collision_layer = 4
+	worm.hp = 1
+	worm.hit(1, 1, 0.0)
+	check(worm.dead and not room.enemies.has(worm), "worm dies and leaves the enemy list")
 
 	print("ENEMIES: %d checks, %d failures" % [checks, failures])
 	get_tree().quit(1 if failures > 0 else 0)

@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="EntityDef" load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scripts/content/entity_def.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/content/entity_stats.gd" id="2"]
+[ext_resource type="Script" path="res://scripts/content/ai_profile.gd" id="3"]
+[ext_resource type="PackedScene" path="res://scenes/actors/worm.tscn" id="4"]
+
+[sub_resource type="Resource" id="Stats_worm"]
+script = ExtResource("2")
+max_hp = 3
+damage = 1
+speed = 165.0
+aggression_radius = 560.0
+telegraph_time = 0.6
+parryable_melee = false
+
+[sub_resource type="Resource" id="AI_worm"]
+script = ExtResource("3")
+kind = 8
+params = {}
+
+[resource]
+script = ExtResource("1")
+id = &"enemy.worm"
+display_name_key = "entity.worm.name"
+scene = ExtResource("4")
+tags = PackedStringArray("ground", "burrower", "ambush")
+stats = SubResource("Stats_worm")
+ai_profile = SubResource("AI_worm")
+overridable = PackedStringArray("max_hp", "damage", "speed")
+version = 1

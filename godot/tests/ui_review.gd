@@ -229,6 +229,40 @@ func _ready() -> void:
 	check(renegade_enemy.guard_break_t > 0.0 and not renegade_enemy._guarding(),
 		"capture shows the broken renegade stance")
 	renegade_enemy.queue_free()
+	var worm_enemy := preload("res://scenes/actors/worm.tscn").instantiate() as Worm
+	worm_enemy.position = flow.player.position + Vector2(110, 0)
+	flow.level.add_child(worm_enemy)
+	worm_enemy.set_physics_process(false)
+	worm_enemy.target = flow.player
+	worm_enemy.state = Worm.State.BURIED
+	worm_enemy.queue_redraw()
+	flow.level.queue_redraw()
+	await frames(4)
+	await shot("worm-burrow")
+	check(not worm_enemy.is_exposed(), "capture shows the worm still buried")
+	worm_enemy._begin_telegraph()
+	check(worm_enemy.state == Worm.State.TELEGRAPH and worm_enemy.collision_layer == 0
+		and is_equal_approx(worm_enemy.emerge_pos.x, flow.player.global_position.x),
+		"capture shows dust pinned to the player while the worm is untouchable")
+	flow.player.position.x += 220.0
+	await frames(3)
+	await shot("worm-telegraph")
+	worm_enemy._start_emerge()
+	check(worm_enemy.state == Worm.State.EMERGE and not worm_enemy.is_exposed()
+		and worm_enemy.collision_layer == 4, "capture starts the worm below ground")
+	worm_enemy.state_t = 0.11
+	worm_enemy.rise = 0.5
+	worm_enemy.queue_redraw()
+	await frames(3)
+	await shot("worm-emerge")
+	check(worm_enemy.is_exposed(), "capture shows the worm rising from the dust")
+	worm_enemy._emerge(0.23)
+	worm_enemy.queue_redraw()
+	await frames(3)
+	await shot("worm-surface")
+	check(worm_enemy.state == Worm.State.SURFACE and worm_enemy.is_exposed(),
+		"capture shows the surfaced worm")
+	worm_enemy.queue_free()
 	var smudge_enemy := preload("res://scenes/actors/smudge.tscn").instantiate() as Smudge
 	smudge_enemy.position = flow.player.position + Vector2(170, -120)
 	flow.level.add_child(smudge_enemy)

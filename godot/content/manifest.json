@@ -55,6 +55,13 @@
       "path": "res://content/entities/enemy_smudge.tres",
       "type": "EntityDef",
       "version": 1
+    },
+    "enemy.worm": {
+      "category": 0,
+      "hash": "b4f35b5c45b801533c8fb12dbbdd90a6fd5e1ba8fe6ef33f8f4d2e0d57cb3359",
+      "path": "res://content/entities/enemy_worm.tres",
+      "type": "EntityDef",
+      "version": 1
     }
   },
   "level_index_hash": "ed6c6816ebb65aa774d5565a68803fb6e09efd1c84eb6c5dff5702a0418fd17e",
