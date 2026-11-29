@@ -25,6 +25,9 @@ var max_hp := 3
 var speed := 150.0
 var chase_range := 520.0
 var touch_damage := 1
+var parryable_melee := true
+var stun_t := 0.0
+var attack_t := 0.0
 ## 0 — делится при смерти, 1 — уже нет.
 var generation := 0
 ## Призванная боссом клякса не делится, даже оставаясь первым поколением:
@@ -48,6 +51,7 @@ func configure(def: EntityDef, overrides: Dictionary = {}) -> void:
 	if st != null:
 		max_hp = maxi(1, st.max_hp)
 		touch_damage = maxi(0, st.damage)
+		parryable_melee = st.parryable_melee
 		speed = st.speed
 		chase_range = st.aggression_radius
 	for key in overrides:
@@ -82,6 +86,21 @@ func _physics_process(delta: float) -> void:
 	hit_t = maxf(0.0, hit_t - delta)
 	touch_cd = maxf(0.0, touch_cd - delta)
 	hop_t = maxf(0.0, hop_t - delta)
+	if stun_t > 0.0:
+		stun_t = maxf(0.0, stun_t - delta)
+		velocity = Vector2.ZERO
+		queue_redraw()
+		return
+	if attack_t > 0.0:
+		attack_t = maxf(0.0, attack_t - delta)
+		if attack_t <= 0.0 and is_instance_valid(target) and not target.dead:
+			var offset := target.global_position - global_position
+			if absf(offset.x) < TOUCH_RANGE.x and absf(offset.y) < TOUCH_RANGE.y:
+				if not (parryable_melee and touch_damage > 0 and target.try_parry(&"melee", self)):
+					target.take_damage(touch_damage, signf(offset.x))
+	if stun_t > 0.0:
+		queue_redraw()
+		return
 
 	if not is_on_floor():
 		velocity.y = minf(velocity.y + GRAVITY * delta, MAX_FALL)
@@ -107,10 +126,16 @@ func _physics_process(delta: float) -> void:
 
 
 func _touch_player(dx: float) -> void:
-	if touch_cd > 0.0 or target == null:
+	if touch_cd > 0.0 or target == null or stun_t > 0.0:
 		return
 	touch_cd = TOUCH_COOLDOWN
-	target.take_damage(touch_damage, 1.0 if dx >= 0.0 else -1.0)
+	attack_t = EnemyProjectile.PARRY_CUE
+
+func on_parried(duration: float) -> void:
+	stun_t = duration
+	attack_t = 0.0
+	velocity = Vector2.ZERO
+	queue_redraw()
 
 
 func hit(damage: int, from_dir: int, knock: float = KNOCKBACK) -> void:
@@ -174,3 +199,7 @@ func _draw() -> void:
 			2.2, InkR.INK, 0.7, 0.5)
 
 	InkR.restore()
+	if stun_t > 0.0:
+		CombatFx.parry_outline(self, Vector2(25, 25))
+	if parryable_melee and attack_t > 0.0:
+		CombatFx.parry_glint(self, Vector2(0, -14))

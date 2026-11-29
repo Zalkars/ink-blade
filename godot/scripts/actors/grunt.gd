@@ -11,6 +11,8 @@ var max_hp := 2
 var speed := 95.0
 var chase_range := 560.0
 var touch_damage := 1
+var parryable_melee := true
+var stun_t := 0.0
 
 const GRAVITY := 1900.0
 const MAX_FALL := 950.0
@@ -44,6 +46,7 @@ func configure(def: EntityDef, overrides: Dictionary = {}) -> void:
 	if st != null:
 		max_hp = maxi(1, st.max_hp)
 		touch_damage = maxi(0, st.damage)
+		parryable_melee = st.parryable_melee
 		speed = st.speed
 		chase_range = st.aggression_radius
 	for key in overrides:
@@ -71,6 +74,11 @@ func _physics_process(delta: float) -> void:
 	_wob += delta
 	hit_t = maxf(0.0, hit_t - delta)
 	touch_cd = maxf(0.0, touch_cd - delta)
+	if stun_t > 0.0:
+		stun_t = maxf(0.0, stun_t - delta)
+		velocity = Vector2.ZERO
+		queue_redraw()
+		return
 
 	if not is_on_floor():
 		velocity.y = minf(velocity.y + GRAVITY * delta, MAX_FALL)
@@ -97,7 +105,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _touch_player(dx: float) -> void:
-	if touch_cd > 0.0 or target == null:
+	if touch_cd > 0.0 or target == null or stun_t > 0.0:
 		return
 	touch_cd = TOUCH_COOLDOWN
 	attack_dir = 1.0 if dx >= 0.0 else -1.0
@@ -105,6 +113,8 @@ func _touch_player(dx: float) -> void:
 	attack_t = 0.38
 
 func _strike() -> void:
+	if dead or stun_t > 0.0:
+		return
 	var start := global_position + Vector2(0, -8)
 	var ray := PhysicsRayQueryParameters2D.create(start, start + Vector2(attack_dir * 44, 0), 1)
 	var wall := get_world_2d().direct_space_state.intersect_ray(ray)
@@ -113,7 +123,15 @@ func _strike() -> void:
 	elif is_instance_valid(target) and not target.dead:
 		var offset := target.global_position - global_position
 		if offset.x * attack_dir >= -8 and absf(offset.x) < 48 and absf(offset.y) < 38:
+			if parryable_melee and touch_damage > 0 and target.try_parry(&"melee", self):
+				return
 			target.take_damage(touch_damage, attack_dir)
+
+func on_parried(duration: float) -> void:
+	stun_t = duration
+	attack_t = 0.0
+	velocity = Vector2.ZERO
+	queue_redraw()
 
 
 func hit(damage: int, from_dir: int, knock: float = KNOCKBACK) -> void:
@@ -153,10 +171,14 @@ func _draw() -> void:
 	_visual.pip_t = 0.7
 	_visual.draw()
 	InkR.restore()
+	if stun_t > 0.0:
+		CombatFx.parry_outline(self, Vector2(32, 32))
 	if attack_t > 0:
 		var k := clampf((0.16 - attack_t) / 0.16, 0, 1)
 		var tip := Vector2(facing * (18.0 + k * 24.0), -18.0 + k * 26.0)
 		draw_line(Vector2(facing * 8, -14), tip, RED if attack_t > 0.16 else INK, 5.0, true)
+		if parryable_melee and attack_t > 0.16 and attack_t <= 0.28:
+			CombatFx.parry_glint(self, tip)
 		if attack_t <= 0.16:
 			draw_arc(Vector2(0, -8), 40, -1.1 if facing > 0 else PI - 0.8,
 				0.8 if facing > 0 else PI + 1.1, 18, Color(RED, 1.0 - k), 4.0, true)

@@ -40,6 +40,10 @@ var damage := 1
 var speed := 70.0
 var engage_range := 620.0
 var windup := 0.55
+var parryable_melee := true
+var parryable_projectile := true
+var stun_t := 0.0
+var touch_windup := 0.0
 
 var hp := 40
 var phase := 1
@@ -77,6 +81,8 @@ func configure(def: EntityDef, overrides: Dictionary = {}) -> void:
 		speed = st.speed
 		engage_range = st.aggression_radius
 		windup = st.telegraph_time
+		parryable_melee = st.parryable_melee
+		parryable_projectile = st.parryable_projectile
 	for key in overrides:
 		var field := String(key)
 		if not def.allows_override(field):
@@ -119,6 +125,11 @@ func _physics_process(delta: float) -> void:
 	hit_t = maxf(0.0, hit_t - delta)
 	clang_t = maxf(0.0, clang_t - delta)
 	touch_cd = maxf(0.0, touch_cd - delta)
+	if stun_t > 0.0:
+		stun_t = maxf(0.0, stun_t - delta)
+		velocity = Vector2.ZERO
+		queue_redraw()
+		return
 	summon_cd = maxf(0.0, summon_cd - delta)
 	if seal_open:
 		seal_t = maxf(0.0, seal_t - delta)
@@ -139,6 +150,17 @@ func _physics_process(delta: float) -> void:
 			summon_cd = 20.0
 		_apply_gravity(delta)
 		Level.move_ground_enemy(self)
+		queue_redraw()
+		return
+
+	if touch_windup > 0.0:
+		touch_windup = maxf(0.0, touch_windup - delta)
+		if touch_windup <= 0.0 and not seal_open and state != State.RECOVER and state != State.STAGGER:
+			var offset := target.global_position - global_position
+			if absf(offset.x) < TOUCH_RANGE.x and absf(offset.y) < TOUCH_RANGE.y:
+				if not (parryable_melee and damage > 0 and target.try_parry(&"melee", self)):
+					target.take_damage(damage, signf(offset.x))
+	if stun_t > 0.0:
 		queue_redraw()
 		return
 
@@ -243,10 +265,23 @@ func _apply_gravity(delta: float) -> void:
 
 
 func _touch_player(dx: float) -> void:
-	if touch_cd > 0.0:
+	if touch_cd > 0.0 or stun_t > 0.0:
 		return
 	touch_cd = TOUCH_COOLDOWN
-	target.take_damage(damage, 1.0 if dx >= 0.0 else -1.0)
+	touch_windup = EnemyProjectile.PARRY_CUE
+
+func on_parried(duration: float) -> void:
+	if dead:
+		return
+	stun_t = duration
+	touch_windup = 0.0
+	velocity = Vector2.ZERO
+	open_seal()
+	# Preserve the scripted phase transition; a parry must not skip phase two.
+	if state != State.STAGGER:
+		state = State.RECOVER
+		state_t = SEAL_TIME
+	queue_redraw()
 
 
 ## Открывает печать на время. Вызывается тяжёлым ударом, но доступно и тестам.
@@ -271,6 +306,8 @@ func _spawn_wave(dir: float) -> void:
 	wave.global_position = global_position + Vector2(dir * 40.0, 10.0)
 	wave.velocity = Vector2(dir * InkWave.SPEED, 0.0)
 	wave.damage = damage
+	wave.source = self
+	wave.parryable = parryable_projectile
 	get_parent().add_child(wave)
 
 
@@ -278,6 +315,8 @@ func _slam() -> void:
 	var drop := DROP_SCENE.instantiate()
 	drop.global_position = Vector2(slam_x, -20.0)
 	drop.damage = damage
+	drop.source = self
+	drop.parryable = parryable_projectile
 	drop.floor_y = _floor_below(slam_x)
 	# Печать открывается, когда тяжёлый удар действительно дошёл до пола,
 	# а не в момент замаха: у игрока есть время подойти.
@@ -303,6 +342,8 @@ func _rain() -> void:
 	var x := clampf(target.global_position.x + randf_range(-140.0, 140.0), min_x, max_x)
 	drop.global_position = Vector2(x, -20.0)
 	drop.damage = damage
+	drop.source = self
+	drop.parryable = parryable_projectile
 	drop.floor_y = _floor_below(x)
 	get_parent().add_child(drop)
 
@@ -457,3 +498,7 @@ func _draw() -> void:
 		var lx := slam_x - global_position.x
 		draw_line(Vector2(lx, -540.0), Vector2(lx, 20.0), Color(RED, 0.45), 2.0)
 		draw_line(Vector2(lx - 10.0, 20.0), Vector2(lx + 10.0, 20.0), Color(RED, 0.7), 3.0)
+	if stun_t > 0.0:
+		CombatFx.parry_outline(self, Vector2(62, 62))
+	if parryable_melee and touch_windup > 0.0:
+		CombatFx.parry_glint(self, tip)

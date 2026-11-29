@@ -136,6 +136,32 @@ func _ready() -> void:
 	flow.player.attack_t = 0.0
 	flow.player.attack_cd = 0.0
 	flow.player.swing_heavy = false
+	InkFx.reset()
+	flow.player.iframes = 0.0
+	flow.player.ink = 50.0
+	flow.player.attack_windup = 0.0
+	var parry_enemy := preload("res://scenes/actors/grunt.tscn").instantiate() as Grunt
+	parry_enemy.position = flow.player.position + Vector2(38, 0)
+	flow.level.add_child(parry_enemy)
+	parry_enemy.set_physics_process(false)
+	parry_enemy.target = flow.player
+	parry_enemy.facing = -1
+	parry_enemy.attack_dir = -1.0
+	parry_enemy.attack_t = 0.275
+	parry_enemy.queue_redraw()
+	await shot("parry-glint")
+	CTL.edge["attack"] = true
+	flow.player._handle_weapon_input(0.0)
+	CTL.edge["attack"] = false
+	parry_enemy._strike()
+	check(flow.player.ink == 70.0 and flow.player.hp == 2 and parry_enemy.stun_t == 0.5,
+		"capture parry prevents damage, adds 20 ink and stuns")
+	flow.player._process(0.016)
+	flow.hud._ink_before = 70.0
+	flow.hud._ink_shown = 70.0
+	flow.hud.queue_redraw()
+	await shot("parry-success")
+	parry_enemy.queue_free()
 	flow.hud.set_process(true)
 	flow.player.hp = 3
 	flow.player.ink = 54

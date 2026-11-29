@@ -58,6 +58,8 @@ func reset_input() -> void:
 	player._queued_heavy = false
 	player.hurt_t = 0.0
 	player.dash_t = 0.0
+	player.parry_t = 0.0
+	room.hitstop = 0.0
 	player.combo_time = 0.0
 
 func press() -> void:
@@ -67,7 +69,12 @@ func press() -> void:
 	CTL.edge["attack"] = false
 
 func hold(seconds: float) -> void:
-	player._handle_weapon_input(seconds)
+	var remaining := seconds
+	while remaining > 0.00001:
+		var dt := minf(remaining, 1.0 / 120.0)
+		room.hitstop = 0.0
+		player._physics_process(dt)
+		remaining -= dt
 
 func release() -> void:
 	CTL.state["attack"] = false
@@ -81,7 +88,7 @@ func tap() -> void:
 
 func start_heavy() -> void:
 	press()
-	hold(Player.HEAVY_HOLD + 0.01)
+	hold(0.65)
 	release()
 
 func _ready() -> void:
@@ -111,10 +118,10 @@ func _ready() -> void:
 	player.ink = 100.0
 	press()
 	hold(0.10)
-	check(player.attack_t == 0.0 and not player.heavy_ready, "holding below 0,18 s does not attack")
+	check(player.attack_t > 0.0 and not player.heavy_ready, "light starts on press before heavy threshold")
 	release()
 	check(player.attack_t > 0.0 and not player.swing_heavy and player.swing_damage == 1,
-		"short press releases a light attack")
+		"short release preserves the on-press light attack")
 	check(player.ink == 100.0, "light attack is free")
 
 	# A tap that begins and ends between physics ticks is not lost.
@@ -124,7 +131,7 @@ func _ready() -> void:
 	check(player.attack_t > 0.0 and not player.swing_heavy and player.ink == 100.0,
 		"tap between ticks still produces a light attack")
 
-	# Holding suppresses light attacks entirely and prepares heavy on release.
+	# The initial light is not repeated; release adds a heavy after charging.
 	reset_input()
 	player.ink = 100.0
 	press()
@@ -140,7 +147,7 @@ func _ready() -> void:
 		and is_equal_approx(player.attack_cd, 0.46), "blade heavy uses its own timing")
 	check(player.combo_time == 0.0, "heavy strike resets the blade series")
 
-	# Heavy hit grants 12 ink, and a killing heavy also grants the kill bonus.
+	# Isolate the heavy hit from the initial on-press light.
 	reset_input()
 	player.ink = 100.0
 	var grunt := preload("res://scenes/actors/grunt.tscn").instantiate() as Grunt
@@ -149,7 +156,7 @@ func _ready() -> void:
 	grunt.set_physics_process(false)
 	grunt.target = player
 	grunt.hp = 3
-	start_heavy()
+	player._try_attack(true)
 	player._physics_process(0.11)
 	check(grunt.hp == 1, "heavy blade deals 2 damage after its windup")
 	check(is_equal_approx(player.ink, 87.0), "heavy hit grants 12 ink")
@@ -157,20 +164,20 @@ func _ready() -> void:
 	reset_input()
 	player.ink = 100.0
 	grunt.hp = 1
-	start_heavy()
+	player._try_attack(true)
 	player._physics_process(0.11)
 	check(grunt.hp <= 0, "second heavy finishes the grunt")
 	check(is_equal_approx(player.ink, 97.0), "heavy kill adds the 10 ink kill bonus")
 
-	# No ink: the normal attack comes out after the same hold, with no charge.
+	# No ink: the initial free light remains, with no second attack on release.
 	reset_input()
 	player.ink = 24.0
 	press()
 	hold(Player.HEAVY_HOLD + 0.01)
-	check(player.attack_t == 0.0 and player.heavy_ready, "empty ink still waits for release")
+	check(not player.heavy_ready and not player.swing_heavy, "empty ink does not prepare heavy")
 	release()
-	check(player.attack_t > 0.0 and not player.swing_heavy and player.swing_damage == 1,
-		"empty ink falls back to a light attack")
+	check(not player.swing_heavy and player.attack_buf == 0.0 and player.attack_step == 1,
+		"empty ink keeps the initial light without an extra release attack")
 	check(is_equal_approx(player.ink, 24.0), "fallback light attack does not spend ink")
 	reset_input()
 	player.ink = 24.0

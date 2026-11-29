@@ -62,7 +62,7 @@ level.ch01_01
 
 Шаблоны сцен: наземный, летающий, турель, босс. Новые враги делаются дублированием шаблона.
 
-Необязательные поля `EntityStats` из 0.6: `poise`, `ink_reward`, `parryable_melee`, `parryable_projectile`, `armor`, `shield_arc`, `contact_damage`. Значения по умолчанию (`0`, `true`, `0.0`) сохраняют поведение старых карточек. `AIProfile.Kind` получает новые роли только в конец enum: `SHIELDER=5`, `DISRUPTOR=6`, `DUELIST=7`, `BURROWER=8`, `TANK=9`, `TRAP=10`; значения `CHASER=1`…`BOSS=4` не сдвигаются.
+Необязательные поля `EntityStats` из 0.6: `poise`, `ink_reward`, `parryable_melee`, `parryable_projectile`, `armor`, `shield_arc`, `contact_damage`. Значения по умолчанию (`0`, `true`, `0.0`) сохраняют поведение старых карточек. С 0.6.5 `parryable_melee` и `parryable_projectile` управляют парированием и белым бликом: `false` отключает и то, и другое для соответствующего типа атаки. `AIProfile.Kind` получает новые роли только в конец enum: `SHIELDER=5`, `DISRUPTOR=6`, `DUELIST=7`, `BURROWER=8`, `TANK=9`, `TRAP=10`; значения `CHASER=1`…`BOSS=4` не сдвигаются.
 
 ---
 

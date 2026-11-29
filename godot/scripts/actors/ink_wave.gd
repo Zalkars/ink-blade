@@ -35,6 +35,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if _done:
 		return
+	update_parry_glint(velocity, 22.0)
 	_t += delta
 	var next := global_position + velocity * delta
 	var ray := PhysicsRayQueryParameters2D.create(global_position, next + velocity.normalized() * 18.0, 1)
@@ -58,6 +59,8 @@ func _on_body_entered(body: Node2D) -> void:
 	if _done:
 		return
 	if body is Player and body.dash_t <= 0.0:
+		if damage > 0 and parry_by(body):
+			return
 		_done = true
 		CombatFx.burst(self, global_position, -velocity, INK, 16)
 		body.take_damage(damage, 1.0 if velocity.x >= 0.0 else -1.0)
@@ -81,3 +84,5 @@ func _draw() -> void:
 		draw_circle(bead, 2.6 - i * 0.3, Color(INK, 0.8 - phase * 0.4))
 	draw_circle(Vector2(-dir * 22.0, 8.0), 3.0, Color(RED, 0.8))
 	draw_circle(Vector2(-dir * 8.0, 12.0), 2.0, Color(RED, 0.55))
+	if parry_glint:
+		CombatFx.parry_glint(self, Vector2(dir * 16, -8))

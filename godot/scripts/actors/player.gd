@@ -32,6 +32,9 @@ const DASH_IFRAMES := 0.19
 # окончания восстановления не теряется, особенно на сенсорном экране.
 const INPUT_BUFFER := 0.12
 const HEAVY_HOLD := 0.18
+const PARRY_WINDOW := 0.14
+const PARRY_STUN := 0.5
+const INK_PARRY := 20.0
 
 const ATTACK_TIME := 0.18
 const ATTACK_COOLDOWN := 0.08
@@ -76,6 +79,8 @@ var _dash_hint := 0.0
 var drop_t := 0.0
 var iframes := 0.0
 var hurt_t := 0.0
+var parry_t := 0.0
+var parry_window := PARRY_WINDOW
 var attack_t := 0.0
 var attack_cd := 0.0
 var attack_windup := 0.0
@@ -206,6 +211,7 @@ func _equip(index: int) -> void:
 		return
 	weapon_index = wrapi(index, 0, weapons.size())
 	weapon = weapons[weapon_index]
+	parry_t = 0.0
 	attack_t = 0.0
 	attack_windup = 0.0
 	# Switching cancels the swing, but retains its recovery time.
@@ -272,6 +278,7 @@ func _physics_process(delta: float) -> void:
 	dash_cd = maxf(0.0, dash_cd - delta)
 	iframes = maxf(0.0, iframes - delta)
 	hurt_t = maxf(0.0, hurt_t - delta)
+	parry_t = maxf(0.0, parry_t - delta)
 	attack_t = maxf(0.0, attack_t - delta)
 	attack_windup = maxf(0.0, attack_windup - delta)
 	attack_cd = maxf(0.0, attack_cd - delta)
@@ -424,6 +431,7 @@ func _try_dash() -> bool:
 	InkFx.ring(global_position.x, global_position.y, 6, 34, InkR.INK_SOFT, 0.28, 2)
 	CTL.rumble(0.15, 0.35, 90)
 	dash_t = DASH_TIME
+	parry_t = 0.0
 	dash_cd = DASH_COOLDOWN
 	iframes = maxf(iframes, DASH_IFRAMES)
 	if not is_on_floor():
@@ -433,26 +441,26 @@ func _try_dash() -> bool:
 
 func _handle_weapon_input(delta: float) -> void:
 	attack_buf = maxf(0.0, attack_buf - delta)
-	if CTL.pressed("attack") and not _attack_down:
+	if CTL.pressed("attack"):
+		if not dead and hurt_t <= 0.0 and dash_t <= 0.0 and attack_cd <= 0.0:
+			parry_t = parry_window
 		_attack_down = true
-		_attack_resolved = false
 		heavy_hold = 0.0
 		heavy_ready = false
-	if _attack_down:
-		if CTL.down("attack"):
-			heavy_hold += delta
-			if not heavy_ready and heavy_hold >= HEAVY_HOLD:
-				heavy_ready = true
-				if weapon != null and ink >= float(weapon.heavy_ink_cost):
-					InkFx.ring(global_position.x, global_position.y, 18, 38, weapon.ink, 0.18, 2)
-		else:
-			_attack_down = false
-			if not _attack_resolved:
-				var heavy := (heavy_hold >= HEAVY_HOLD and weapon != null
-					and ink >= float(weapon.heavy_ink_cost))
-				_queue_attack(heavy)
-			heavy_hold = 0.0
-			heavy_ready = false
+		_queue_attack(false)
+	elif _attack_down and not CTL.down("attack"):
+		_attack_down = false
+		if heavy_ready:
+			_queue_attack(true)
+		heavy_hold = 0.0
+		heavy_ready = false
+
+	if _attack_down and CTL.down("attack"):
+		heavy_hold += delta
+		if not heavy_ready and heavy_hold >= HEAVY_HOLD and weapon != null and ink >= float(weapon.heavy_ink_cost):
+			heavy_ready = true
+			InkFx.ring(global_position.x, global_position.y, 18, 38, weapon.ink, 0.18, 2)
+
 	if attack_buf > 0.0 and _try_attack(_queued_heavy):
 		attack_buf = 0.0
 		_queued_heavy = false
@@ -461,7 +469,8 @@ func _handle_weapon_input(delta: float) -> void:
 
 
 func _queue_attack(heavy: bool) -> void:
-	attack_buf = INPUT_BUFFER
+	# On-press light recovery must not discard an on-release heavy (also for brush).
+	attack_buf = maxf(INPUT_BUFFER, attack_cd + INPUT_BUFFER) if heavy else INPUT_BUFFER
 	_queued_heavy = heavy
 	_attack_resolved = true
 
@@ -479,8 +488,6 @@ func _try_attack(heavy := false) -> bool:
 		fl.hitstop = 0.0
 	healing = false
 	heal_t = 0.0
-	heavy_hold = 0.0
-	heavy_ready = false
 	attack_dir = "up" if CTL.axis_y() < -0.45 else ("down" if CTL.axis_y() > 0.45 and not is_on_floor() else "fwd")
 	_hit_targets.clear()
 	attack_facing = facing
@@ -490,6 +497,9 @@ func _try_attack(heavy := false) -> bool:
 		# Тяжёлый удар не продолжает серию клинка: после него комбо
 		# начинается заново, а звук и росчерк берут самый широкий шаг.
 		attack_step = 3
+		parry_t = 0.0
+		heavy_hold = 0.0
+		heavy_ready = false
 		combo_time = 0.0
 		ink = maxf(0.0, ink - float(weapon.heavy_ink_cost))
 		swing_windup = weapon.heavy_windup
@@ -601,7 +611,9 @@ func _strike() -> void:
 			continue
 		var sight := PhysicsRayQueryParameters2D.create(global_position, projectile.global_position, SOLID_MASK)
 		if get_world_2d().direct_space_state.intersect_ray(sight).is_empty():
-			if projectile.break_by_attack():
+			if projectile.parry_by(self):
+				continue
+			elif projectile.break_by_attack():
 				_add_ink(INK_PROJECTILE)
 	var start := global_position + Vector2(0, -4)
 	var ray := PhysicsRayQueryParameters2D.create(start, start + Vector2(swing_reach.x * attack_facing, 0), SOLID_MASK)
@@ -612,6 +624,39 @@ func _strike() -> void:
 
 func _add_ink(amount: float) -> void:
 	ink = clampf(ink + amount, 0.0, max_ink)
+
+## Only explicitly tagged attacks can parry. Old damage callers remain hazards.
+func try_parry(kind: StringName, source: Node = null) -> bool:
+	if parry_t <= 0.0 or dead or hurt_t > 0.0 or iframes > 0.0 or dash_t > 0.0:
+		return false
+	if kind != &"melee" and kind != &"projectile":
+		return false
+	parry_t = 0.0
+	attack_t = 0.0
+	attack_windup = 0.0
+	attack_buf = 0.0
+	_struck = false
+	swing_heavy = false
+	heavy_hold = 0.0
+	heavy_ready = false
+	_attack_down = false
+	_queued_heavy = false
+	healing = false
+	heal_t = 0.0
+	_add_ink(INK_PARRY)
+	if is_instance_valid(source) and source.has_method("on_parried"):
+		source.on_parried(PARRY_STUN)
+	InkFx.ring(global_position.x, global_position.y, 16, 62, Color.WHITE, 0.24, 4)
+	InkFx.sparks(global_position.x + facing * 18, global_position.y - 8, 0.0, 9, Color.WHITE)
+	InkFx.flash_screen(0.16, Color.WHITE)
+	InkFx.add_shake(3.0)
+	SND.deflect()
+	CTL.rumble(0.25, 0.4, 80)
+	var flow := _flow()
+	if flow != null:
+		flow.freeze(0.06)
+	queue_redraw()
+	return true
 
 
 func take_damage(amount: int, from_dir: float) -> void:
@@ -624,6 +669,7 @@ func take_damage(amount: int, from_dir: float) -> void:
 	ink = maxf(0.0, ink - INK_DAMAGE)
 	iframes = HURT_INVULN
 	hurt_t = 0.28
+	parry_t = 0.0
 	attack_t = 0.0
 	attack_windup = 0.0
 	swing_heavy = false
@@ -667,6 +713,7 @@ func respawn() -> void:
 	velocity = Vector2.ZERO
 	hp = MAX_HP
 	dead = false
+	parry_t = 0.0
 	iframes = 0.0
 	dash_t = 0.0
 	dash_cd = 0.0

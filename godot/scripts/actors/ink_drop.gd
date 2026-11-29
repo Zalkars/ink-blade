@@ -48,6 +48,7 @@ func _physics_process(delta: float) -> void:
 			falling = true
 			monitoring = true
 	else:
+		update_parry_glint(Vector2(0, minf(MAX_FALL, fall_speed + GRAVITY * PARRY_CUE * 0.5)), RADIUS)
 		fall_speed = minf(fall_speed + GRAVITY * delta, MAX_FALL)
 		var next := global_position + Vector2(0, fall_speed * delta)
 		var ray := PhysicsRayQueryParameters2D.create(global_position, next + Vector2(0, RADIUS), 1)
@@ -69,6 +70,8 @@ func _on_body_entered(body: Node2D) -> void:
 	if _done:
 		return
 	if body is Player and body.dash_t <= 0.0 and not _hit_player:
+		if damage > 0 and falling and parry_by(body):
+			return
 		_hit_player = true
 		set_deferred("monitoring", false)
 		body.take_damage(damage, 1.0)
@@ -111,3 +114,5 @@ func _draw() -> void:
 		Vector2(0, 11), Vector2(-7, 8), Vector2(-10, 0), Vector2(-6, -8)]), INK)
 	draw_line(Vector2(-3, -8), Vector2(-4, 1), Color(0.94, 0.89, 0.78, 0.65), 1.8, true)
 	draw_circle(Vector2(-3.0, -3.0), 3.0, Color(RED, 0.85))
+	if parry_glint:
+		CombatFx.parry_glint(self, Vector2.ZERO)

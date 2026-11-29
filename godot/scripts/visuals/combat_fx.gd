@@ -37,6 +37,17 @@ var deposits_last_tick := 0
 func _ready() -> void:
 	_rng.randomize()
 
+## Local white cues stay readable with particles and screen flashes disabled.
+static func parry_glint(canvas: Node2D, point: Vector2) -> void:
+	canvas.draw_circle(point, 9.0, INK)
+	canvas.draw_line(point - Vector2(12, 0), point + Vector2(12, 0), Color.WHITE, 3.0, true)
+	canvas.draw_line(point - Vector2(0, 12), point + Vector2(0, 12), Color.WHITE, 3.0, true)
+	canvas.draw_circle(point, 3.5, Color.WHITE)
+
+static func parry_outline(canvas: Node2D, size: Vector2) -> void:
+	canvas.draw_arc(Vector2(0, -8), size.x, 0, TAU, 32, INK, 5, true)
+	canvas.draw_arc(Vector2(0, -8), size.x, 0, TAU, 32, Color.WHITE, 2, true)
+
 class StainStrip extends Node2D:
 	var marks: Array[Dictionary] = []
 

@@ -22,6 +22,8 @@ var max_hp := 3
 var speed := 120.0
 var chase_range := 700.0
 var bolt_damage := 1
+var parryable_projectile := true
+var stun_t := 0.0
 
 var hp := 3
 var target: Player
@@ -43,6 +45,7 @@ func configure(def: EntityDef, overrides: Dictionary = {}) -> void:
 	if st != null:
 		max_hp = maxi(1, st.max_hp)
 		bolt_damage = maxi(0, st.damage)
+		parryable_projectile = st.parryable_projectile
 		speed = st.speed
 		chase_range = st.aggression_radius
 	for key in overrides:
@@ -76,6 +79,10 @@ func _physics_process(delta: float) -> void:
 	_wob += delta
 	recoil_t = maxf(0.0, recoil_t - delta)
 	hit_t = maxf(0.0, hit_t - delta)
+	if stun_t > 0.0:
+		stun_t = maxf(0.0, stun_t - delta)
+		queue_redraw()
+		return
 
 	var desired := anchor + Vector2(0.0, sin(_wob * 1.8) * HOVER_AMPLITUDE)
 	var in_range := target != null and not target.dead \
@@ -102,7 +109,13 @@ func _shoot() -> void:
 	CombatFx.burst(self, global_position + dir * 22, dir, RED, 12)
 	bolt.velocity = dir * InkBolt.SPEED
 	bolt.damage = bolt_damage
+	bolt.source = self
+	bolt.parryable = parryable_projectile
 	get_parent().add_child(bolt)
+
+func on_parried(duration: float) -> void:
+	stun_t = duration
+	queue_redraw()
 
 
 func hit(damage: int, from_dir: int, knock: float = KNOCKBACK) -> void:
@@ -141,5 +154,7 @@ func _draw() -> void:
 	InkR.t_scale(1.0 + recoil_t * 0.4, 1.0 - recoil_t * 0.3)
 	_visual.draw()
 	InkR.restore()
+	if stun_t > 0.0:
+		CombatFx.parry_outline(self, Vector2(30, 30))
 	if recoil_t > 0:
 		draw_arc(shot_dir * 22, 5 + (0.22 - recoil_t) * 65, 0, TAU, 24, Color(RED, recoil_t * 3), 2, true)

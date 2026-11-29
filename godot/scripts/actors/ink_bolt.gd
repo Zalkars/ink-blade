@@ -35,6 +35,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if _done:
 		return
+	update_parry_glint(velocity, RADIUS)
 	var next := global_position + velocity * delta
 	var ray := PhysicsRayQueryParameters2D.create(global_position, next + velocity.normalized() * RADIUS, 3)
 	var space := get_world_2d().direct_space_state
@@ -68,6 +69,8 @@ func _on_body_entered(body: Node2D) -> void:
 	if body is Player:
 		if body.dash_t > 0.0:
 			return
+		if damage > 0 and parry_by(body):
+			return
 		_done = true
 		CombatFx.burst(self, global_position, -velocity, RED, 10)
 		body.take_damage(damage, 1.0 if velocity.x >= 0.0 else -1.0)
@@ -100,3 +103,5 @@ func _draw() -> void:
 	InkR.blob(0, 0, RADIUS, INK, INK, 1.5, 1.0, 1.2, 10, 0.12)
 	InkR.blob(-2, -1, RADIUS * 0.45, RED, null, 2.0, 1.0, 0.5, 10, 0.13, false)
 	InkR.blob(3, -4, 2.2, InkR.CREAM, null, 2.0, 1.0, 0.2, 10, 0.13, false)
+	if parry_glint:
+		CombatFx.parry_glint(self, Vector2.ZERO)
