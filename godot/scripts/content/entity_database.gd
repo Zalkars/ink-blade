@@ -168,6 +168,7 @@ func instantiate(id: StringName, overrides: Dictionary = {}) -> Node:
 		node.configure(def, opts)
 	elif not opts.is_empty():
 		push_warning("DB: у сцены %s нет configure(), переопределения пропущены" % String(id))
+	Difficulty.apply_enemy(node)
 	if not elite_id.is_empty():
 		EliteMod.apply(node, elite_id)
 	return node

@@ -86,6 +86,23 @@ func _ready() -> void:
 			var focused := get_viewport().gui_get_focus_owner()
 			check(focused != null and focused.is_visible_in_tree(), "controller navigation keeps visible settings focus")
 			await shot("settings-gamepad-1560")
+			flow.settings.pages.current_tab = 3
+			await frames()
+			var preset: OptionButton = null
+			for child in flow.settings.pages.get_child(3).find_children("*", "OptionButton", true, false):
+				if child.item_count == 4 and child.get_item_text(0) == L10N.t("controls.difficulty_story"):
+					preset = child
+					break
+			check(preset != null, "difficulty presets are visible in general settings")
+			if preset != null:
+				preset.select(0)
+				preset.item_selected.emit(0)
+				await frames()
+				check(Difficulty.preset_id == Difficulty.STORY and flow.settings.difficulty_note.visible,
+					"story settings show the separate 0.20 s parry hint")
+				await shot("settings-story-1560")
+				preset.select(1)
+				preset.item_selected.emit(1)
 		flow.settings.go_back()
 	check(SaveGame.read_slot("slot_1") == manual, "UI navigation preserves manual save")
 	SaveGame.current_slot = SaveGame.AUTOSAVE

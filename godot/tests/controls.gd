@@ -50,6 +50,25 @@ func _ready() -> void:
 	check(settings.visible and not flow.title_screen.visible, "settings open from title")
 	await shot("keyboard")
 	settings.pages.current_tab = 3
+	var preset: OptionButton = null
+	for child in settings.pages.get_child(3).find_children("*", "OptionButton", true, false):
+		if child.item_count == 4 and child.get_item_text(0) == L10N.t("controls.difficulty_story"):
+			preset = child
+			break
+	check(preset != null, "general page exposes four difficulty presets")
+	if preset != null:
+		preset.select(0)
+		preset.item_selected.emit(0)
+		check(Difficulty.preset_id == Difficulty.STORY and settings.difficulty_note.visible,
+			"story preset applies and shows its separate parry hint")
+		var parry_slider: HSlider = settings.difficulty_sliders[&"parry"]
+		parry_slider.value = 0.18
+		check(Difficulty.preset_id == Difficulty.CUSTOM and is_equal_approx(Difficulty.parry_window, 0.18)
+			and preset.selected == 3, "moving a difficulty slider switches to custom")
+		preset.select(1)
+		preset.item_selected.emit(1)
+		check(Difficulty.preset_id == Difficulty.NORMAL and not settings.difficulty_note.visible,
+			"normal preset clears the story hint")
 	for child in settings.pages.get_child(3).find_children("*", "OptionButton", true, false):
 		var rate := child as OptionButton
 		if rate.item_count != 2 or rate.get_item_id(1) != 120:
@@ -140,6 +159,11 @@ func _ready() -> void:
 	settings.go_back()
 	check(flow.title_screen.visible and not settings.visible, "Back restores title")
 	flow.start_run()
+	Difficulty.use_preset(Difficulty.STORY)
+	flow.apply_preferences()
+	check(is_equal_approx(flow.player.parry_window, 0.20), "difficulty changes the live player's parry window")
+	Difficulty.reset()
+	flow.apply_preferences()
 	CTL.mouse_gameplay_enabled = true
 	Input.parse_input_event(mouse.duplicate())
 	Input.flush_buffered_events()

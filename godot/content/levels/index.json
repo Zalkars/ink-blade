@@ -7,6 +7,7 @@
     { "id": "test_gallery", "scene": "res://scenes/level/test_gallery.tscn", "data": "res://content/levels/test_gallery.json", "order": 2, "qa_only": true },
     { "id": "archive_annex", "scene": "res://scenes/level/archive_annex.tscn", "data": "res://content/levels/archive_annex.json", "order": 3 },
     { "id": "ch02_cistern", "scene": "res://scenes/level/ch02_cistern.tscn", "data": "res://content/levels/ch02_cistern.json", "order": 4 },
-    { "id": "ch02_scriptorium", "scene": "res://scenes/level/ch02_scriptorium.tscn", "data": "res://content/levels/ch02_scriptorium.json", "order": 5 }
+    { "id": "ch02_scriptorium", "scene": "res://scenes/level/ch02_scriptorium.tscn", "data": "res://content/levels/ch02_scriptorium.json", "order": 5 },
+    { "id": "test_combat", "scene": "res://scenes/level/test_combat.tscn", "data": "res://content/levels/test_combat.json", "order": 6, "qa_only": true }
   ]
 }

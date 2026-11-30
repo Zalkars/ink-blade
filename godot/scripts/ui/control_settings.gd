@@ -25,6 +25,10 @@ var size_slider: HSlider
 var selected_label: Label
 var snapshot := {}
 var binding_buttons := {}
+var difficulty_option: OptionButton
+var difficulty_note: Label
+var difficulty_sliders := {}
+var difficulty_labels := {}
 var _guard := 0.0
 var _frame_layer: Control
 var _phone_theme := false
@@ -339,7 +343,7 @@ func row(parent: Node, text: String) -> HBoxContainer:
 	return line
 
 
-func option(parent: Node, text: String, values: Array, current: int, callback: Callable) -> void:
+func option(parent: Node, text: String, values: Array, current: int, callback: Callable) -> OptionButton:
 	var line := row(parent, text)
 	var control := OptionButton.new()
 	control.custom_minimum_size = Vector2(_field_width(), _target_height())
@@ -349,6 +353,7 @@ func option(parent: Node, text: String, values: Array, current: int, callback: C
 	control.selected = current
 	control.item_selected.connect(callback)
 	line.add_child(control)
+	return control
 
 
 func slider(parent: Node, text: String, low: float, high: float, value: float, callback: Callable) -> HSlider:
@@ -554,6 +559,7 @@ func _reset_page() -> void:
 			CTL.pad_movement = "both"
 			CTL.pad_deadzone = 0.32
 		3:
+			Difficulty.reset()
 			flow.shake_enabled = true
 			flow.master_volume = 0.8
 			CTL.vibration_enabled = true
@@ -633,8 +639,85 @@ func toggle(parent: Node, key: String, value: bool, callback: Callable) -> void:
 	control.toggled.connect(callback)
 
 
+func _build_difficulty(parent: Node) -> void:
+	var ids := Difficulty.ids()
+	var labels: Array[String] = []
+	for id in ids:
+		labels.append("difficulty_" + String(id))
+	difficulty_option = option(parent, trc("difficulty"), labels,
+		ids.find(Difficulty.preset_id), func(i: int):
+			Difficulty.use_preset(ids[i])
+			flow.save_preferences()
+			_sync_difficulty_controls())
+	_difficulty_slider(parent, "damage_scale", &"damage", Difficulty.DAMAGE_MIN,
+		Difficulty.DAMAGE_MAX, 0.05)
+	_difficulty_slider(parent, "parry_window", &"parry", Difficulty.PARRY_MIN,
+		Difficulty.PARRY_MAX, 0.01)
+	_difficulty_slider(parent, "telegraph_scale", &"telegraph", Difficulty.TELEGRAPH_MIN,
+		Difficulty.TELEGRAPH_MAX, 0.05)
+	_difficulty_slider(parent, "ink_scale", &"ink", Difficulty.INK_MIN,
+		Difficulty.INK_MAX, 0.05)
+	difficulty_note = Label.new()
+	difficulty_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	difficulty_note.add_theme_font_size_override("font_size", 15)
+	difficulty_note.add_theme_color_override("font_color", Color(INK, 0.72))
+	parent.add_child(difficulty_note)
+	_sync_difficulty_controls()
+
+
+func _difficulty_slider(parent: Node, text: String, field: StringName, low: float,
+		high: float, step: float) -> void:
+	var line := row(parent, trc(text))
+	var control := HSlider.new()
+	control.custom_minimum_size = Vector2(_field_width() - 80, _target_height())
+	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	control.min_value = low
+	control.max_value = high
+	control.step = step
+	control.value = Difficulty.value(field)
+	line.add_child(control)
+	var number := Label.new()
+	number.custom_minimum_size.x = 66
+	number.text = _difficulty_text(field, control.value)
+	line.add_child(number)
+	control.value_changed.connect(func(v: float):
+		Difficulty.set_custom(field, v)
+		number.text = _difficulty_text(field, v)
+		if difficulty_option != null:
+			difficulty_option.select(Difficulty.ids().find(Difficulty.CUSTOM))
+		_refresh_difficulty_note()
+		flow.save_preferences())
+	difficulty_sliders[field] = control
+	difficulty_labels[field] = number
+
+
+func _difficulty_text(field: StringName, value: float) -> String:
+	if field == &"parry":
+		return "%.2f s" % value
+	return "%d%%" % roundi(value * 100.0)
+
+
+func _sync_difficulty_controls() -> void:
+	if difficulty_option != null:
+		difficulty_option.select(Difficulty.ids().find(Difficulty.preset_id))
+	for field in difficulty_sliders:
+		var control: HSlider = difficulty_sliders[field]
+		control.set_value_no_signal(Difficulty.value(field))
+		var label: Label = difficulty_labels[field]
+		label.text = _difficulty_text(field, control.value)
+	_refresh_difficulty_note()
+
+
+func _refresh_difficulty_note() -> void:
+	if difficulty_note == null:
+		return
+	difficulty_note.visible = Difficulty.preset_id == Difficulty.STORY
+	difficulty_note.text = trc("story_parry") if difficulty_note.visible else ""
+
+
 func _build_general() -> void:
 	var column := page(trc("general"))
+	_build_difficulty(column)
 	toggle(column, "sound", not SND.muted, func(v: bool):
 		SND.set_muted(not v)
 		flow.save_preferences())

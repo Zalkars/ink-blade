@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "id": "test_combat",
+  "display_name_key": "level.test_combat.name",
+  "story_finale": false,
+  "bounds": { "x": 0, "y": 0, "w": 5600, "h": 720 },
+  "spawn": { "x": 128, "y": 576 },
+  "checkpoints": [
+    { "id": "cp_01", "x": 128, "y": 576 },
+    { "id": "cp_02", "x": 1120, "y": 576 },
+    { "id": "cp_03", "x": 2208, "y": 576 },
+    { "id": "cp_04", "x": 3296, "y": 576 },
+    { "id": "cp_05", "x": 4384, "y": 576 }
+  ],
+  "solids": [
+    { "x": 0, "y": 576, "w": 5600, "h": 144 }
+  ],
+  "one_ways": [
+    { "x": 320, "y": 448, "w": 160, "h": 32 },
+    { "x": 1408, "y": 416, "w": 192, "h": 32 },
+    { "x": 2496, "y": 448, "w": 160, "h": 32 },
+    { "x": 3584, "y": 416, "w": 192, "h": 32 },
+    { "x": 4672, "y": 448, "w": 192, "h": 32 }
+  ],
+  "encounters": [
+    { "id": "enc_01", "x": 0, "w": 1024 },
+    { "id": "enc_02", "x": 1024, "w": 1024 },
+    { "id": "enc_03", "x": 2048, "w": 1024 },
+    { "id": "enc_04", "x": 3072, "w": 1024 },
+    { "id": "enc_05", "x": 4096, "w": 1504 }
+  ],
+  "placements": [
+    { "id": "tc1_grunt_a", "def_id": "enemy.grunt", "x": 512, "y": 576, "encounter": "enc_01" },
+    { "id": "tc1_grunt_b", "def_id": "enemy.grunt", "x": 720, "y": 576, "encounter": "enc_01" },
+    { "id": "tc2_sentry", "def_id": "enemy.sentry", "x": 1376, "y": 400, "encounter": "enc_02" },
+    { "id": "tc2_blot", "def_id": "enemy.blot", "x": 1680, "y": 576, "encounter": "enc_02" },
+    { "id": "tc3_blotter", "def_id": "enemy.blotter", "x": 2432, "y": 576, "encounter": "enc_03" },
+    { "id": "tc3_smudge", "def_id": "enemy.smudge", "x": 2688, "y": 576, "encounter": "enc_03" },
+    { "id": "tc4_renegade", "def_id": "enemy.renegade", "x": 3456, "y": 576, "encounter": "enc_04" },
+    { "id": "tc4_worm", "def_id": "enemy.worm", "x": 3744, "y": 576, "encounter": "enc_04" },
+    { "id": "tc5_golem", "def_id": "enemy.elite_armored", "x": 4640, "y": 576, "encounter": "enc_05" },
+    { "id": "tc5_blot", "def_id": "enemy.elite_frenzied", "x": 5056, "y": 576, "encounter": "enc_05" }
+  ],
+  "decor": [
+    { "id": "tc_gate_1", "kind": "gate", "x": 1024, "y": 576 },
+    { "id": "tc_gate_2", "kind": "gate", "x": 2048, "y": 576 },
+    { "id": "tc_gate_3", "kind": "gate", "x": 3072, "y": 576 },
+    { "id": "tc_gate_4", "kind": "gate", "x": 4096, "y": 576 },
+    { "id": "tc_lantern_1", "kind": "lantern", "x": 896, "y": 576 },
+    { "id": "tc_lantern_2", "kind": "lantern", "x": 1920, "y": 576 },
+    { "id": "tc_lantern_3", "kind": "lantern", "x": 2944, "y": 576 },
+    { "id": "tc_lantern_4", "kind": "lantern", "x": 3968, "y": 576 },
+    { "id": "tc_lantern_5", "kind": "lantern", "x": 5312, "y": 576 }
+  ]
+}

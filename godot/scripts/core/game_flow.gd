@@ -1579,6 +1579,7 @@ func close_settings() -> void:
 func load_preferences() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_FILE)
+	Difficulty.load_cfg(cfg)
 	var saved_slot := str(cfg.get_value("saves", "selected_slot", SaveGame.AUTOSAVE))
 	title_slot = saved_slot if not qa_session and saved_slot in SaveGame.MANUAL_SLOTS else SaveGame.AUTOSAVE
 	shake_enabled = bool(cfg.get_value("general", "shake", true))
@@ -1595,6 +1596,8 @@ func apply_preferences() -> void:
 	if Engine.max_fps != frame_rate and OS.has_feature("android"):
 		_request_android_refresh(frame_rate)
 	Engine.max_fps = frame_rate
+	if is_instance_valid(player):
+		player.parry_window = Difficulty.parry_window
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(master_volume, 0.0001)))
 	if not OS.has_feature("mobile") and DisplayServer.get_name() != "headless":
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync_enabled else DisplayServer.VSYNC_DISABLED)
@@ -1631,4 +1634,5 @@ func save_preferences() -> void:
 	cfg.set_value("display", "vsync", vsync_enabled)
 	cfg.set_value("display", "frame_rate", frame_rate)
 	cfg.set_value("display", "resolution", resolution_index)
+	Difficulty.save_cfg(cfg)
 	cfg.save(SETTINGS_FILE)

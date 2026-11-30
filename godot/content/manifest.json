@@ -106,7 +106,7 @@
       "version": 1
     }
   },
-  "level_index_hash": "ed6c6816ebb65aa774d5565a68803fb6e09efd1c84eb6c5dff5702a0418fd17e",
+  "level_index_hash": "9404a43a4fefe5daae05500b04d83b4cfcd47fdf8a4200e23c448900b92e5164",
   "levels": {
     "archive_annex": {
       "data": "res://content/levels/archive_annex.json",
@@ -147,6 +147,14 @@
       "qa_only": false,
       "scene": "res://scenes/level/ch02_scriptorium.tscn",
       "scene_hash": "e8797e3862b98ae69971962fcdbe0783bded5dc05a82923be6cd6dbf76bd82dd"
+    },
+    "test_combat": {
+      "data": "res://content/levels/test_combat.json",
+      "data_hash": "889aa9e11482df119f8aee5ad79b5ff51af7246e6be9426026ee7d33f215e1c2",
+      "order": 6,
+      "qa_only": true,
+      "scene": "res://scenes/level/test_combat.tscn",
+      "scene_hash": "6f7aa76e536198d39ac186933366bdd136d4ea08c585f42a9b92a511c011dfd1"
     },
     "test_gallery": {
       "data": "res://content/levels/test_gallery.json",

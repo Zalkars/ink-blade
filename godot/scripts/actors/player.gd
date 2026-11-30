@@ -132,6 +132,7 @@ func _ready() -> void:
 	_spawn = global_position
 	collision_mask = GROUND_MASK
 	max_ink = float(PGS.max_ink())
+	parry_window = Difficulty.parry_window
 	ink = clampf(ink, 0.0, max_ink)
 	# На старте открыт только клинок: кисть выдаёт Переписчик.
 	var all := WDB.all()
@@ -631,7 +632,7 @@ func _strike() -> void:
 
 
 func _add_ink(amount: float) -> void:
-	ink = clampf(ink + amount, 0.0, max_ink)
+	ink = clampf(ink + amount * Difficulty.ink_scale, 0.0, max_ink)
 
 
 ## Публичное начисление для взрыва метки: уровень не трогает приватный метод.
