@@ -332,6 +332,26 @@ func _ready() -> void:
 		if child is InkWave:
 			child.free()
 	golem_enemy.queue_free()
+	for elite_capture in [
+		{"card": &"enemy.elite_armored", "shot": "elite-armored", "label": "armored"},
+		{"card": &"enemy.elite_frenzied", "shot": "elite-frenzied", "label": "frenzied"},
+		{"card": &"enemy.elite_volatile", "shot": "elite-volatile", "label": "volatile"},
+		{"card": &"enemy.elite_warded", "shot": "elite-warded", "label": "warded"},
+		{"card": &"enemy.elite_twin", "shot": "elite-twin", "label": "twin"},
+	]:
+		var elite_enemy := DB.instantiate(elite_capture.card) as Node2D
+		elite_enemy.position = flow.player.position + Vector2(160, 0)
+		flow.level.add_child(elite_enemy)
+		elite_enemy.set_physics_process(false)
+		if "target" in elite_enemy:
+			elite_enemy.set("target", flow.player)
+		elite_enemy.queue_redraw()
+		await frames(4)
+		await shot(elite_capture.shot)
+		check(elite_enemy.get_node_or_null("EliteMark") is EliteMark,
+			"capture shows the %s elite seal" % elite_capture.label)
+		elite_enemy.queue_free()
+		await frames(2)
 	flow.hud.set_process(true)
 	flow.player.hp = 3
 	flow.player.ink = 54

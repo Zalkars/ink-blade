@@ -18,6 +18,9 @@ enum Category { ENEMY, BOSS, PROP, TRIGGER, PICKUP }
 @export var sfx: Dictionary = {}
 @export var vfx: Dictionary = {}
 @export var flags: Dictionary = {}
+## Элитный модификатор карточки: elite.armored, elite.frenzied и т. д.
+## Пустое значение — обычный враг. Уровень может переопределить это поле.
+@export var elite: StringName = &""
 ## Поля, которые уровню разрешено переопределять у конкретного экземпляра.
 @export var overridable: PackedStringArray = PackedStringArray(["max_hp", "damage", "speed"])
 @export var version: int = 1

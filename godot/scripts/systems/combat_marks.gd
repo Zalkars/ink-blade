@@ -41,6 +41,7 @@ static func blast(actor: Node2D) -> int:
 			continue
 		var dir := 1.0 if body.global_position.x >= actor.global_position.x else -1.0
 		body.hit(BLAST_DAMAGE, dir, BLAST_KNOCKBACK, true)
+		EliteMod.on_damaged(body)
 		hits += 1
 	if hits > 0:
 		CombatFx.burst(actor, actor.global_position, Vector2.UP, CombatFx.RED, 24)

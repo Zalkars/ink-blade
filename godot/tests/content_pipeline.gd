@@ -109,6 +109,22 @@ func _check_schema() -> void:
 	_check(stats.poise == 0 and stats.ink_reward == 0 and stats.armor == 0 and is_zero_approx(stats.shield_arc)
 		and stats.parryable_melee and stats.parryable_projectile and stats.contact_damage,
 		"entity stats defaults keep old cards unchanged")
+	var old_enemy := DB.get_def(&"enemy.grunt")
+	_check(old_enemy != null and String(old_enemy.elite).is_empty(),
+		"old enemy cards default to no elite modifier")
+	var elite_cards := {
+		&"enemy.elite_armored": &"elite.armored",
+		&"enemy.elite_frenzied": &"elite.frenzied",
+		&"enemy.elite_volatile": &"elite.volatile",
+		&"enemy.elite_warded": &"elite.warded",
+		&"enemy.elite_twin": &"elite.twin",
+	}
+	var elite_ok := true
+	for card_id in elite_cards:
+		var card := DB.get_def(card_id)
+		if card == null or card.elite != elite_cards[card_id]:
+			elite_ok = false
+	_check(elite_ok, "five elite cards keep their modifier ids")
 	_check(AIProfile.Kind.CHASER == 1 and AIProfile.Kind.FLYER == 2 and AIProfile.Kind.TURRET == 3
 		and AIProfile.Kind.BOSS == 4 and AIProfile.Kind.SHIELDER == 5 and AIProfile.Kind.TRAP == 10,
 		"AI profile enum keeps stored values and appends new roles")

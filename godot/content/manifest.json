@@ -28,6 +28,41 @@
       "type": "EntityDef",
       "version": 1
     },
+    "enemy.elite_armored": {
+      "category": 0,
+      "hash": "ebab445b226b120feaa53c30c242b5e529663c2bf05bf5dfbb49ea9d2ff1f817",
+      "path": "res://content/entities/enemy_elite_armored.tres",
+      "type": "EntityDef",
+      "version": 1
+    },
+    "enemy.elite_frenzied": {
+      "category": 0,
+      "hash": "b4adeeaf2b924162346e749124fe2ab1f9ae06aa7102250717ec9ae61afb60fe",
+      "path": "res://content/entities/enemy_elite_frenzied.tres",
+      "type": "EntityDef",
+      "version": 1
+    },
+    "enemy.elite_twin": {
+      "category": 0,
+      "hash": "ab64e4405baf9d22f96916334eca74fe56d22ca2c4429b3aed579e5c8267858c",
+      "path": "res://content/entities/enemy_elite_twin.tres",
+      "type": "EntityDef",
+      "version": 1
+    },
+    "enemy.elite_volatile": {
+      "category": 0,
+      "hash": "5afbb9fdb023ade5aa022569a9f0ddbb450963ff3752f1f450a3ece107dff5a9",
+      "path": "res://content/entities/enemy_elite_volatile.tres",
+      "type": "EntityDef",
+      "version": 1
+    },
+    "enemy.elite_warded": {
+      "category": 0,
+      "hash": "768d9871977f55fba892ae09a25fb0c814cf18cbd80ba9835407a12952295468",
+      "path": "res://content/entities/enemy_elite_warded.tres",
+      "type": "EntityDef",
+      "version": 1
+    },
     "enemy.golem": {
       "category": 0,
       "hash": "ccbbe8939fd2b476489c08412d1cd8dd186f2ee6a170acf015d338ce57a3f714",

@@ -818,5 +818,141 @@ func _ready() -> void:
 		"marked golem death blasts a nearby enemy and leaves the list")
 	victim.queue_free()
 
+	# --- 0.6.8: элитные модификаторы ---
+	check(DB.get_def(&"enemy.elite_armored") != null
+		and DB.get_def(&"enemy.elite_armored").elite == EliteMod.ARMORED,
+		"elite armored card carries its modifier")
+	room._add_enemy({
+		"id": "elite_test_armored",
+		"def_id": "enemy.grunt",
+		"x": 700,
+		"y": 300,
+		"overrides": {"elite": "elite.armored"},
+	})
+	var armored := room.enemies.back() as Grunt
+	armored.set_physics_process(false)
+	check(armored.max_hp == 4 and armored.hp == 4
+		and EliteMod.elite_id(armored) == EliteMod.ARMORED,
+		"armored elite adds two HP after configure")
+	check(armored.get_node_or_null("EliteMark") is EliteMark,
+		"armored elite gets a visible seal")
+	check(EliteMod.modify_damage(armored, 2, false, false) == 1
+		and is_equal_approx(EliteMod.knock_scale(armored), 0.5),
+		"armored elite shaves light damage and halves knockback")
+	check(EliteMod.modify_damage(armored, 2, false, true) == 2
+		and EliteMod.is_armor_broken(armored),
+		"heavy hit breaks elite armor and deals full damage")
+	check(EliteMod.armor_broken_until(armored) - Time.get_ticks_msec() > 2000,
+		"elite armor stays broken for three seconds")
+	armored.set_meta(EliteMod.META_BREAK_UNTIL, 0)
+	check(EliteMod.modify_damage(armored, 2, false, false) == 1,
+		"elite armor returns after its timer")
+	check(not EliteMod.apply(armored, EliteMod.FRENZIED),
+		"an enemy accepts only one elite modifier")
+
+	player.position = Vector2(630, 297)
+	armored.position = Vector2(680, 300)
+	player.weapon = WDB.get_weapon(&"weapon.blade")
+	player.attack_cd = 0.0
+	player.attack_t = 0.0
+	player.hurt_t = 0.0
+	player.dead = false
+	player.facing = 1
+	player.ink = 100.0
+	player._try_attack(false)
+	player._strike()
+	check(armored.hp == 3, "real blade hit is reduced by elite armor")
+	player.weapon = WDB.get_weapon(&"weapon.brush")
+	player.attack_cd = 0.0
+	player.hurt_t = 0.0
+	player.ink = 100.0
+	player._try_attack(true)
+	player._strike()
+	check(armored.dead and EliteMod.is_armor_broken(armored),
+		"real heavy hit breaks elite armor")
+	armored.queue_free()
+
+	room._add_enemy({
+		"id": "elite_test_frenzied",
+		"def_id": "enemy.golem",
+		"x": 900,
+		"y": 300,
+		"overrides": {"elite": "elite.frenzied"},
+	})
+	var frenzied := room.enemies.back() as Golem
+	frenzied.set_physics_process(false)
+	check(frenzied.max_hp == 9 and frenzied.hp == 9
+		and is_equal_approx(frenzied.speed, 71.5)
+		and is_equal_approx(frenzied.slam_time, 0.49),
+		"frenzied elite gains speed, loses HP and shortens telegraph")
+	frenzied.queue_free()
+
+	player.position = Vector2(740, 297)
+	player.hp = 5
+	player.iframes = 0.0
+	player.hurt_t = 0.0
+	room._add_enemy({
+		"id": "elite_test_volatile",
+		"def_id": "enemy.grunt",
+		"x": 700,
+		"y": 300,
+		"overrides": {"elite": "elite.volatile"},
+	})
+	var volatile := room.enemies.back() as Grunt
+	volatile.set_physics_process(false)
+	volatile.hit(99, 1, 0.0)
+	check(volatile.dead and player.hp == 4,
+		"volatile elite explodes on death inside its radius")
+
+	room._add_enemy({
+		"id": "elite_test_warded",
+		"def_id": "enemy.sentry",
+		"x": 1100,
+		"y": 300,
+		"overrides": {"elite": "elite.warded"},
+	})
+	var warded := room.enemies.back() as Sentry
+	warded.set_physics_process(false)
+	var warded_hp := warded.hp
+	warded.hit(1, 1, 0.0)
+	check(EliteMod.blocks_projectiles(warded) and warded.hp == warded_hp - 1,
+		"warded elite blocks projectiles but still takes melee damage")
+	warded.queue_free()
+
+	room._add_enemy({
+		"id": "elite_test_twin",
+		"def_id": "enemy.grunt",
+		"x": 1300,
+		"y": 300,
+		"overrides": {"elite": "elite.twin"},
+	})
+	var twin := room.enemies.back() as Grunt
+	twin.set_physics_process(false)
+	twin.hp = 2
+	var before_twin := room.enemy_count()
+	player.position = Vector2(1250, 297)
+	twin.position = Vector2(1300, 300)
+	player.weapon = WDB.get_weapon(&"weapon.blade")
+	player.attack_cd = 0.0
+	player.attack_t = 0.0
+	player.hurt_t = 0.0
+	player.dead = false
+	player.facing = 1
+	player.ink = 100.0
+	player._try_attack(false)
+	player._strike()
+	EliteMod.on_damaged(twin)
+	check(twin.hp == 1 and room.enemy_count() == before_twin + 1,
+		"twin elite spawns exactly one copy at half HP")
+	var clone := room.enemies.back() as Grunt
+	check(String(clone.get_meta("placement_id", "")).begins_with("twin_")
+		and String(clone.get_meta(EliteMod.META, "")).is_empty()
+		and bool(clone.get_meta("elite_copy", false)),
+		"twin copy is temporary, non-elite and marked as a copy")
+	var ink_before_clone := player.ink
+	clone.hit(99, 1, 0.0)
+	check(is_equal_approx(player.ink, ink_before_clone),
+		"twin copy gives no ink loot")
+
 	print("ENEMIES: %d checks, %d failures" % [checks, failures])
 	get_tree().quit(1 if failures > 0 else 0)

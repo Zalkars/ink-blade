@@ -158,11 +158,18 @@ func instantiate(id: StringName, overrides: Dictionary = {}) -> Node:
 	if def == null:
 		push_error("DB: неизвестная карточка " + String(id))
 		return null
+	# Элитный слой задаётся карточкой или переопределением. Его нельзя
+	# пропускать через configure(): актёры ругаются на неизвестное поле.
+	var opts := overrides.duplicate()
+	var elite_id := StringName(String(opts.get("elite", def.elite)))
+	opts.erase("elite")
 	var node := def.scene.instantiate()
 	if node.has_method("configure"):
-		node.configure(def, overrides)
-	elif not overrides.is_empty():
+		node.configure(def, opts)
+	elif not opts.is_empty():
 		push_warning("DB: у сцены %s нет configure(), переопределения пропущены" % String(id))
+	if not elite_id.is_empty():
+		EliteMod.apply(node, elite_id)
 	return node
 
 

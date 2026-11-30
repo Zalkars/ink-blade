@@ -12,8 +12,9 @@ signal trigger_reached(id: String, spec: Dictionary)
 signal prop_collected(display_name_key: String)
 
 const DEFAULT_DATA := "res://content/levels/arena_01.json"
-## Временные ID не попадают в сохранение: дети деления, призывы босса, debug-спавн.
-const TEMP_ID_PREFIXES := ["split_", "summon_", "spawn_"]
+## Временные ID не попадают в сохранение: дети деления, призывы босса,
+## двойники элит и debug-спавн.
+const TEMP_ID_PREFIXES := ["split_", "summon_", "spawn_", "twin_"]
 const LevelDecor := preload("res://scripts/world/level_decor.gd")
 const BAKE_DISTANCE := 2600.0
 
@@ -32,6 +33,7 @@ var killed_ids: Array[String] = []
 var collected_props: Array[String] = []
 var _split_serial := 0
 var _summon_serial := 0
+var _twin_serial := 0
 var triggers: Array = []
 var fired_triggers: Array[String] = []
 var boss: Keeper
@@ -659,6 +661,7 @@ func _add_enemy(spec: Dictionary, index: int = 0) -> void:
 	if node == null:
 		return
 	node.set_meta("placement_id", placement_id)
+	node.set_meta(EliteMod.META_DEF_ID, def_id)
 	if node is Node2D:
 		(node as Node2D).position = Vector2(float(spec.get("x", 0)), float(spec.get("y", 600))) - Vector2(0.0, 20.0)
 	if "target" in node:
@@ -708,6 +711,36 @@ func _on_boss_summon(pos: Vector2, def_id: StringName, count: int) -> void:
 			"y": pos.y,
 			"overrides": {"splits": false},
 		})
+
+
+## Двойник элиты появляется на 50% HP. Это временный враг без элитного слоя:
+## он не делится дальше и не попадает в сохранение.
+func spawn_elite_twin(source: Node2D) -> void:
+	if source == null or not is_instance_valid(source):
+		return
+	if "dead" in source and bool(source.get("dead")):
+		return
+	var def_id := String(source.get_meta(EliteMod.META_DEF_ID, ""))
+	if def_id.is_empty():
+		return
+	_twin_serial += 1
+	var facing := 1
+	if "facing" in source:
+		facing = int(source.get("facing"))
+	var pos := source.global_position
+	_add_enemy({
+		"id": "twin_%d" % _twin_serial,
+		"def_id": def_id,
+		"x": pos.x + EliteMod.TWIN_OFFSET * float(facing),
+		"y": pos.y + 20.0,
+		"overrides": {"elite": ""},
+	})
+	if enemies.is_empty():
+		return
+	var clone: Node = enemies.back()
+	if clone is Node2D:
+		clone.set_meta("elite_copy", true)
+		EliteMark.attach(clone as Node2D, EliteMod.TWIN)
 
 
 ## Точка входа для debug-консоли: создать врага по ID карточки.
@@ -781,6 +814,8 @@ func is_temporary_id(id: String) -> bool:
 
 
 func _on_enemy_died(node: Node) -> void:
+	if node is Node2D:
+		EliteMod.on_death(node as Node2D, _player)
 	var placement_id := String(node.get_meta("placement_id", ""))
 	if not placement_id.is_empty() and not is_temporary_id(placement_id) \
 		and not killed_ids.has(placement_id):

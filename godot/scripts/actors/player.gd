@@ -583,8 +583,14 @@ func _strike() -> void:
 			var hp_before := int(body.get("hp"))
 			if lethal and body.has_method("open_seal"):
 				body.open_seal(1.0)
-			body.hit(maxi(hp_before, swing_damage) if lethal else swing_damage, attack_facing, swing_knock, false, swing_heavy)
+			var hit_damage := maxi(hp_before, swing_damage) if lethal else EliteMod.modify_damage(body, swing_damage, false, swing_heavy)
+			var hit_knock := swing_knock
+			if not lethal:
+				hit_knock *= EliteMod.knock_scale(body)
+			body.hit(hit_damage, attack_facing, hit_knock, false, swing_heavy)
 			var hp_after := int(body.get("hp"))
+			if not lethal:
+				EliteMod.on_damaged(body)
 			if hp_after < hp_before:
 				_add_ink(INK_HIT_HEAVY if swing_heavy else INK_HIT)
 				if hp_after <= 0:
