@@ -126,7 +126,7 @@
     },
     "ch01_hall": {
       "data": "res://content/levels/ch01_hall.json",
-      "data_hash": "f32d4a67087c35e4780a704e082d9535f11cc60f5ffc4506a3f86d079bf4df85",
+      "data_hash": "ecc075d000defef31e216563cb40f3463458e14d62c1305f21e222c86eb90447",
       "order": 0,
       "qa_only": false,
       "scene": "res://scenes/level/ch01_hall.tscn",

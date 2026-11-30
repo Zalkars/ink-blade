@@ -30,7 +30,23 @@ func _ready() -> void:
 	_load_locales()
 	if not _strings.has(lang):
 		lang = FALLBACK
+	_apply_build_version()
 	_audit()
+
+
+## Версия сборки — не перевод: берём её из project.godot, чтобы титул
+## не отставал от выпущенного билда.
+func _apply_build_version() -> void:
+	var label := version_label()
+	for code in _strings:
+		var strings: Dictionary = _strings[code]
+		for key in ["TITLE_VERSION", "CONTROLS_VERSION", "ui.title.version"]:
+			if strings.has(key):
+				strings[key] = label
+
+
+func version_label() -> String:
+	return "v" + str(ProjectSettings.get_setting("application/config/version", "0.0.0"))
 
 
 func _load_locales() -> void:

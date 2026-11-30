@@ -158,10 +158,16 @@ func _ready() -> void:
 			continue
 		if e.has_method("open_seal"):
 			e.open_seal()
-		e.hit(999, 1)
+		if e is Worm:
+			e.state = Worm.State.SURFACE
+			e.rise = 1.0
+		e.hit(999, 1, 0.0, true, true)
 	for e in flow.level.enemies.duplicate():
 		if e != last:
-			e.hit(999, 1)
+			if e is Worm:
+				e.state = Worm.State.SURFACE
+				e.rise = 1.0
+			e.hit(999, 1, 0.0, true, true)
 	last.hit(999, 1)
 	check(flow.level.enemy_count() == 2 and not SaveGame.read_slot("auto").cleared, "save during last enemy split")
 	flow.continue_run()

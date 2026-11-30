@@ -418,11 +418,14 @@ func _cmd_kill() -> String:
 				continue
 			alive += 1
 			if e.has_method("hit"):
-				# У босса урон принимает только открытая печать:
-				# для debug-команды открываем её принудительно.
+				# У босса урон принимает только открытая печать, а Червь
+				# под землёй неуязвим: для debug-команды открываем обоих.
 				if e.has_method("open_seal"):
 					e.open_seal(5.0)
-				e.hit(999, 1)
+				if e is Worm:
+					e.state = Worm.State.SURFACE
+					e.rise = 1.0
+				e.hit(999, 1, 0.0, true, true)
 				killed += 1
 		if alive == 0:
 			break

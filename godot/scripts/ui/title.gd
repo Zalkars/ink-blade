@@ -418,8 +418,10 @@ func _draw() -> void:
 		draw_string(FONT_BOLD, Vector2(r.position.x + 24.0, baseline), label,
 			HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 48.0, font_sz, RED if on else INK)
 
+	var version_label := L10N.t("ui.title.version")
+	draw_rect(Rect2(size.x - 150.0, size.y - 42.0, 138.0, 26.0), Color(PAPER, 0.82))
 	draw_string(FONT_TEXT, Vector2(size.x - 140.0, size.y - 24.0),
-		L10N.t("ui.title.version"), HORIZONTAL_ALIGNMENT_RIGHT, 108.0, 14, Color(InkR.CREAM, 0.78))
+		version_label, HORIZONTAL_ALIGNMENT_RIGHT, 108.0, 14, Color(INK, 0.78))
 
 
 func _draw_touch_header() -> void:

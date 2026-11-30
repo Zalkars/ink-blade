@@ -954,5 +954,13 @@ func _ready() -> void:
 	check(is_equal_approx(player.ink, ink_before_clone),
 		"twin copy gives no ink loot")
 
+	var campaign: Array = LVL.get_level("ch01_hall").world.get("placements", [])
+	var shown := {}
+	for spec in campaign:
+		shown[String(spec.get("def_id", ""))] = true
+	check(campaign.size() == 30, "campaign keeps thirty stable placements")
+	for def_id in ["enemy.blotter", "enemy.smudge", "enemy.renegade", "enemy.worm", "enemy.golem", "enemy.elite_armored"]:
+		check(shown.has(def_id), "campaign shows " + def_id)
+
 	print("ENEMIES: %d checks, %d failures" % [checks, failures])
 	get_tree().quit(1 if failures > 0 else 0)

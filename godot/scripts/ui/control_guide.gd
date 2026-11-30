@@ -8,7 +8,7 @@ const TEXT := preload("res://assets/fonts/PTSerif-Regular.ttf")
 const INK := Color("#17130f")
 const RED := Color("#9c1f24")
 const PAPER := Color("#f1e6d0")
-const ACTIONS := ["move", "jump", "attack", "dash", "heal", "swap", "pause"]
+const ACTIONS := ["move", "jump", "attack", "parry", "dash", "heal", "swap", "pause"]
 var flow: Node
 var step := 0
 var _guard := 0.0
@@ -106,6 +106,8 @@ func _physics_process(delta: float) -> void:
 	queue_redraw()
 
 func binding(action: String) -> String:
+	if action == "parry":
+		return binding("attack")
 	if CTL.device == "touch":
 		return {"move": "↔", "jump": "A", "attack": "X", "dash": "B", "heal": "Y", "swap": "⇄", "pause": "Ⅱ"}.get(action, "")
 	if action == "move":
@@ -133,14 +135,18 @@ func target_center() -> Vector2:
 	if flow != null and _is_touch():
 		var mobile = flow.mobile_controls
 		var action: String = ACTIONS[step]
-		var point: Vector2 = mobile.home_center() if action == "move" else mobile.buttons()[action]
+		var button: String = "attack" if action == "parry" else action
+		var point: Vector2 = mobile.home_center() if action == "move" else mobile.buttons()[button]
 		return mobile.get_global_transform_with_canvas() * point
 	if flow != null and is_instance_valid(flow.player):
 		return flow.player.get_global_transform_with_canvas().origin
 	return Vector2(size.x * 0.5, size.y * 0.75)
 
 func target_radius() -> float:
-	return flow.mobile_controls.element_radius(ACTIONS[step]) + 12.0 if _is_touch() and flow != null else 44.0
+	if not _is_touch() or flow == null:
+		return 44.0
+	var action: String = "attack" if ACTIONS[step] == "parry" else ACTIONS[step]
+	return flow.mobile_controls.element_radius(action) + 12.0
 
 func _draw() -> void:
 	var style := StyleBoxFlat.new()

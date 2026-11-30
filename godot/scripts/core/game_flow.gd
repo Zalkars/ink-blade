@@ -52,6 +52,7 @@ var player: Player
 var level_id := ""
 var title_slot := SaveGame.AUTOSAVE
 var qa_session := false
+var training_arena := false
 var _title_guide := false
 var debug_panel: Control
 var level_editor: Control
@@ -753,6 +754,8 @@ func _check_world_bounds() -> bool:
 ## Новая игра. with_intro = true только при запуске с титула:
 ## перезапуск из паузы и продолжение с чекпоинта катсцену не повторяют.
 func start_run(with_intro := false) -> void:
+	qa_session = false
+	training_arena = false
 	PGS.reset()
 	run_time = 0.0
 	run_kills = 0
@@ -772,6 +775,30 @@ func start_run(with_intro := false) -> void:
 ## Загружает указанный уровень по идентификатору (используется консолью разработчика).
 func load_level(wanted: String) -> bool:
 	return not is_testing_level() and _start_level({"level": wanted}, false)
+
+
+## Тренировочная арена из панели разработчика. Текущий забег уже сохранён,
+## а training_arena выключает автосейв, чтобы арена не затёрла сюжет.
+func start_training() -> bool:
+	if is_testing_level() or is_custom_route() or not LVL.has("test_combat"):
+		return false
+	_autosave(false, true)
+	qa_session = true
+	training_arena = true
+	if not _start_level({"level": "test_combat"}):
+		qa_session = false
+		training_arena = false
+		return false
+	return true
+
+
+func leave_training() -> bool:
+	if not training_arena:
+		return false
+	training_arena = false
+	qa_session = false
+	continue_run(SaveGame.AUTOSAVE)
+	return state == State.PLAY
 
 
 ## Обычная загрузка сохраняет HP и чернила. Смерть отмечается в сейве отдельно.
@@ -808,6 +835,9 @@ func _respawn_if_dead(data: Dictionary) -> Dictionary:
 
 func respawn_run() -> void:
 	# Used only by the death overlay. A plain Continue must never heal the player.
+	if qa_session:
+		debug_respawn()
+		return
 	continue_run(SaveGame.current_slot)
 
 
@@ -1153,6 +1183,8 @@ func _show_title() -> void:
 	_guide_pending = false
 	if is_instance_valid(level) and is_instance_valid(player):
 		_autosave(_finale_pending or state == State.CLEARED)
+	qa_session = false
+	training_arena = false
 	CTL.clear_touch()
 	get_tree().paused = false
 	_finale_pending = false
@@ -1414,7 +1446,7 @@ func _complete_autosave(wait: bool) -> bool:
 
 
 func _autosave(cleared: bool, force := false, background := false) -> void:
-	if is_testing_level() or level == null or player == null:
+	if is_testing_level() or training_arena or level == null or player == null:
 		_save_dirty = false
 		return
 	if not _complete_autosave(not background):

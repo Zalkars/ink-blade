@@ -37,6 +37,8 @@ func _ready() -> void:
 	flow = preload("res://scenes/flow/game_flow.tscn").instantiate()
 	add_child(flow)
 	await frames()
+	check(L10N.t("ui.title.version") == L10N.version_label() and L10N.version_label().begins_with("v"),
+		"title version comes from project settings")
 	flow.start_run()
 	flow.player.hp = 3
 	flow._autosave(false)

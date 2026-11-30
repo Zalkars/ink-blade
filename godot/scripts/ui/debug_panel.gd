@@ -136,6 +136,14 @@ func _show_section(section: String) -> void:
 				_toggle(key, "map")
 			if not flow.is_testing_level():
 				_level_picker()
+				if flow.qa_session:
+					var leave := _button("debug.leave_arena", _leave_arena)
+					_map_buttons["training_return"] = leave
+					_body.add_child(leave)
+				else:
+					var arena := _button("debug.arena", _start_arena)
+					_map_buttons["training"] = arena
+					_body.add_child(arena)
 		"diagnostics":
 			var metrics := _label("", 17)
 			metrics.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -241,6 +249,18 @@ func _respawn() -> void:
 func _load_level(id: String) -> void:
 	if _command("level " + id).begins_with("уровень -> "):
 		_prior_pause = get_tree().paused
+		close()
+
+
+func _start_arena() -> void:
+	if flow.start_training():
+		_prior_pause = false
+		close()
+
+
+func _leave_arena() -> void:
+	if flow.leave_training():
+		_prior_pause = false
 		close()
 
 

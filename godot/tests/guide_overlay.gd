@@ -96,7 +96,10 @@ func _ready() -> void:
 	tap(guide.target_center())
 	await frames()
 	check(guide.step == 3 and flow.player.attack_t == 0 and CTL.touch_down.is_empty(), "attack tutorial tap does not attack or leave held input")
-	for expected_step in [4, 5, 6]:
+	var actual_attack: Vector2 = flow.mobile_controls.buttons().attack
+	check(guide.binding("parry") == "X" and guide.target_center().is_equal_approx(actual_attack), "parry tutorial points at the same attack button")
+	await shot("touch-parry-wide")
+	for expected_step in [4, 5, 6, 7]:
 		tap(guide.target_center())
 		await frames()
 		check(guide.step == expected_step, "real control advances to step %d" % expected_step)
