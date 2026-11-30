@@ -21,6 +21,7 @@ var blotter: Blotter
 var smudge: Smudge
 var renegade: Renegade
 var worm: Worm
+var golem: Golem
 
 func check(ok: bool, label: String) -> void:
 	checks += 1
@@ -104,6 +105,35 @@ func reset_worm() -> void:
 	worm.collision_layer = 0
 	worm.target = player
 	worm.position = Vector2(340, 300)
+	player.position = Vector2(300, 297)
+	player.facing = 1
+	player.hp = 5
+	player.ink = 60.0
+	player.attack_t = 0.0
+	player.attack_cd = 0.0
+	player.hurt_t = 0.0
+	player.dash_t = 0.0
+	player.parry_t = 0.0
+	player.iframes = 0.0
+
+
+func reset_golem() -> void:
+	for child in room.get_children():
+		if child is InkWave:
+			child.free()
+	golem.hp = golem.max_hp
+	golem.dead = false
+	golem.state = Golem.State.APPROACH
+	golem.state_t = 0.0
+	golem.armor_t = 0.0
+	golem.slam_cd = 0.0
+	golem.facing = -1
+	golem.hit_t = 0.0
+	golem.marked_t = 0.0
+	golem.stun_t = 0.0
+	golem.velocity = Vector2.ZERO
+	golem.target = player
+	golem.position = Vector2(340, 300)
 	player.position = Vector2(300, 297)
 	player.facing = 1
 	player.hp = 5
@@ -326,6 +356,32 @@ func _ready() -> void:
 	var en_strings: Dictionary = en.get("strings", {})
 	check(ru_strings.get("entity.worm.name", "") != "" and en_strings.get("entity.worm.name", "") != "",
 		"worm name is written in both locale files")
+
+	check(room.spawn_enemy("enemy.golem", Vector2(600, 300)), "golem card spawns through the level")
+	golem = room.enemies.back() as Golem
+	golem.set_physics_process(false)
+	var golem_def := DB.get_def(&"enemy.golem")
+	check(golem.max_hp == 10 and golem.touch_damage == 2,
+		"golem card has 10 HP and 2 damage")
+	check(golem.armor == 1 and not golem.parryable_melee and golem.parryable_projectile
+		and not golem.contact_damage,
+		"golem card has armor and only its wave is parryable")
+	check(is_equal_approx(golem.slam_time, 0.7),
+		"card gives the golem a 0.7 s arm-raise warning")
+	check(golem_def != null and golem_def.ai_profile.kind == AIProfile.Kind.TANK,
+		"golem card uses the TANK role")
+	check(golem_def != null and golem_def.tags.has("armored") and golem_def.tags.has("tank")
+		and golem_def.display_name_key == "entity.golem.name",
+		"golem card is tagged and localised")
+	check(L10N.t("entity.golem.name") != "entity.golem.name",
+		"golem display name resolves through the catalogue")
+	var golem_ru := JSON.parse_string(FileAccess.get_file_as_string("res://locale/ru.json")) as Dictionary
+	var golem_en := JSON.parse_string(FileAccess.get_file_as_string("res://locale/en.json")) as Dictionary
+	var golem_ru_strings: Dictionary = golem_ru.get("strings", {})
+	var golem_en_strings: Dictionary = golem_en.get("strings", {})
+	check(golem_ru_strings.get("entity.golem.name", "") != ""
+		and golem_en_strings.get("entity.golem.name", "") != "",
+		"golem name is written in both locale files")
 
 	reset_renegade()
 	renegade.state = Renegade.State.STANCE
@@ -602,6 +658,165 @@ func _ready() -> void:
 	worm.hp = 1
 	worm.hit(1, 1, 0.0)
 	check(worm.dead and not room.enemies.has(worm), "worm dies and leaves the enemy list")
+
+	reset_golem()
+	golem.hit(2, 1, 0.0)
+	check(golem.hp == 9 and golem.is_armored(),
+		"armor shaves one point off a light hit")
+	golem.hit(2, 1, 0.0, false, true)
+	check(golem.hp == 7 and not golem.is_armored(),
+		"heavy hit breaks armor and deals full damage")
+	golem.hit(1, 1, 0.0)
+	check(golem.hp == 6, "broken armor lets light hits through")
+	reset_golem()
+	golem.hit(2, 1, 0.0, false, true)
+	golem.target = null
+	golem._physics_process(2.9)
+	check(not golem.is_armored(), "armor stays broken before three seconds")
+	golem._physics_process(0.11)
+	check(golem.is_armored(), "armor returns after three seconds")
+	golem.hit(2, 1, 0.0)
+	check(golem.hp == 7, "returned armor reduces the next light hit")
+	reset_golem()
+	golem.hit(2, 1, 0.0, false, true)
+	golem.armor_t = 1.0
+	golem.hit(2, 1, 0.0, false, true)
+	check(golem.hp == 6 and is_equal_approx(golem.armor_t, 3.0),
+		"another heavy hit refreshes the armor break")
+	reset_golem()
+	golem.hit(1, 1, 0.0, true)
+	check(golem.hp == 9, "raw mark blast ignores armor")
+	reset_golem()
+	golem.mark()
+	golem.hit(2, 1, 0.0)
+	check(golem.hp == 8 and golem.marked_t == 0.0,
+		"mark boosts a light hit, then armor shaves one")
+
+	reset_golem()
+	golem._physics_process(0.1)
+	check(golem.state == Golem.State.RAISE and is_equal_approx(golem.state_t, 0.7)
+		and is_zero_approx(golem.velocity.x),
+		"golem raises its arm for 0.7 s before the slam")
+	golem._physics_process(0.71)
+	check(golem.state == Golem.State.SLAM and golem.slam_cd > 0.0,
+		"slam starts a cooldown")
+	var wave: InkWave = null
+	for child in room.get_children():
+		if child is InkWave:
+			wave = child as InkWave
+	check(wave != null and wave.damage == 2 and wave.velocity.x < 0.0 and wave.parryable,
+		"slam sends a parryable wave toward the player")
+	golem._physics_process(0.19)
+	check(golem.state == Golem.State.RECOVER, "slam has a recovery")
+	golem._physics_process(0.86)
+	check(golem.state == Golem.State.APPROACH, "golem returns to approach after recovery")
+
+	reset_golem()
+	golem.slam_cd = 0.5
+	golem._physics_process(0.1)
+	check(golem.state == Golem.State.APPROACH,
+		"slam cooldown prevents an immediate second raise")
+	reset_golem()
+	player.position = golem.position + Vector2(40, -150)
+	golem._physics_process(0.1)
+	check(golem.state == Golem.State.APPROACH,
+		"golem does not slam at a player on a different level")
+	reset_golem()
+	golem._physics_process(0.1)
+	golem.hit(1, 1, 0.0)
+	check(golem.state == Golem.State.RAISE and golem.hp == 9,
+		"a light hit does not cancel the arm raise")
+
+	reset_golem()
+	golem._physics_process(0.1)
+	golem._physics_process(0.71)
+	var parried_wave: InkWave = null
+	for child in room.get_children():
+		if child is InkWave:
+			parried_wave = child as InkWave
+	player.parry_t = Player.PARRY_WINDOW
+	parried_wave._on_body_entered(player)
+	check(player.hp == 5 and is_equal_approx(player.ink, 80.0)
+		and parried_wave.is_queued_for_deletion() and golem.stun_t > 0.0
+		and golem.state == Golem.State.STUN,
+		"parrying the wave saves the player and stuns the golem")
+	var waves_before_stun := 0
+	for child in room.get_children():
+		if child is InkWave:
+			waves_before_stun += 1
+	var stun_x := golem.global_position.x
+	golem.slam_cd = 0.0
+	golem._physics_process(0.1)
+	var waves_after_stun := 0
+	for child in room.get_children():
+		if child is InkWave:
+			waves_after_stun += 1
+	check(golem.state == Golem.State.STUN and waves_after_stun == waves_before_stun
+		and is_equal_approx(golem.global_position.x, stun_x),
+		"stun holds the golem and suppresses another slam")
+	golem._physics_process(0.41)
+	check(golem.state == Golem.State.APPROACH and golem.stun_t == 0.0,
+		"parry stun expires into approach")
+
+	reset_golem()
+	golem._physics_process(0.1)
+	golem._physics_process(0.71)
+	var hit_wave: InkWave = null
+	for child in room.get_children():
+		if child is InkWave:
+			hit_wave = child as InkWave
+	hit_wave._on_body_entered(player)
+	check(player.hp == 3 and is_equal_approx(player.ink, 40.0)
+		and hit_wave.is_queued_for_deletion(),
+		"unparried wave deals two damage and spends ink")
+	reset_golem()
+	player.position = Vector2(600, 297)
+	golem._physics_process(0.1)
+	check(golem.state == Golem.State.APPROACH and golem.global_position.x > 340.0,
+		"golem walks slowly toward a distant player")
+	player.position = Vector2(400, 297)
+	golem._physics_process(0.1)
+	check(golem.state == Golem.State.RAISE, "golem closes in and raises its arm")
+
+	reset_golem()
+	var frozen_x := golem.global_position.x
+	room.hitstop = 0.1
+	golem._physics_process(0.1)
+	check(golem.state == Golem.State.APPROACH
+		and is_equal_approx(golem.global_position.x, frozen_x),
+		"level freeze holds the golem")
+	room.hitstop = 0.0
+
+	reset_golem()
+	player.weapon = WDB.get_weapon(&"weapon.brush")
+	player.ink = 100.0
+	golem.position = player.position + Vector2(50, 0)
+	await get_tree().physics_frame
+	check(player._try_attack(true), "brush heavy starts against the golem")
+	player._strike()
+	check(golem.hp == 6 and not golem.is_armored()
+		and is_equal_approx(player.ink, 87.0),
+		"brush heavy breaks golem armor and deals full damage")
+
+	reset_golem()
+	golem.position = Vector2(1600, 300)
+	var victim := preload("res://scenes/actors/golem.tscn").instantiate() as Golem
+	victim.position = Vector2(1650, 300)
+	room.add_child(victim)
+	victim.set_physics_process(false)
+	victim.hp = 3
+	victim.dead = false
+	victim.target = player
+	await get_tree().physics_frame
+	var blasts: Array[int] = []
+	golem.mark_blast.connect(func(hits: int): blasts.append(hits))
+	golem.mark()
+	golem.hp = 1
+	golem.hit(1, 1, 0.0)
+	check(golem.dead and not room.enemies.has(golem)
+		and victim.hp == 2 and blasts == [1],
+		"marked golem death blasts a nearby enemy and leaves the list")
+	victim.queue_free()
 
 	print("ENEMIES: %d checks, %d failures" % [checks, failures])
 	get_tree().quit(1 if failures > 0 else 0)

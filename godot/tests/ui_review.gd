@@ -295,6 +295,43 @@ func _ready() -> void:
 		flow.level._tick_erased_platforms(4.1)
 		await frames(2)
 	smudge_enemy.queue_free()
+	var golem_enemy := preload("res://scenes/actors/golem.tscn").instantiate() as Golem
+	golem_enemy.position = flow.player.position + Vector2(160, 0)
+	flow.level.add_child(golem_enemy)
+	golem_enemy.set_physics_process(false)
+	golem_enemy.target = flow.player
+	golem_enemy.facing = 1
+	golem_enemy.state = Golem.State.RAISE
+	golem_enemy.state_t = 0.35
+	golem_enemy.queue_redraw()
+	flow.level.queue_redraw()
+	flow.player.position.x += 500.0
+	await frames(4)
+	await shot("golem-raise")
+	check(golem_enemy.state == Golem.State.RAISE and golem_enemy.is_armored(),
+		"capture shows the golem raising its armored arm")
+	golem_enemy._slam()
+	var golem_wave: InkWave = null
+	for child in flow.level.get_children():
+		if child is InkWave:
+			golem_wave = child as InkWave
+			child.set_physics_process(false)
+	golem_enemy.queue_redraw()
+	await frames(3)
+	await shot("golem-slam")
+	check(golem_enemy.state == Golem.State.SLAM and golem_enemy.slam_cd > 0.0
+		and golem_wave != null,
+		"capture shows the golem slam and its wave")
+	golem_enemy.hit(2, 1, 0.0, false, true)
+	golem_enemy.queue_redraw()
+	await frames(3)
+	await shot("golem-broken")
+	check(not golem_enemy.is_armored() and golem_enemy.armor_t > 0.0,
+		"capture shows the golem armor cracked by a heavy hit")
+	for child in flow.level.get_children():
+		if child is InkWave:
+			child.free()
+	golem_enemy.queue_free()
 	flow.hud.set_process(true)
 	flow.player.hp = 3
 	flow.player.ink = 54

@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="EntityDef" load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scripts/content/entity_def.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/content/entity_stats.gd" id="2"]
+[ext_resource type="Script" path="res://scripts/content/ai_profile.gd" id="3"]
+[ext_resource type="PackedScene" path="res://scenes/actors/golem.tscn" id="4"]
+
+[sub_resource type="Resource" id="Stats_golem"]
+script = ExtResource("2")
+max_hp = 10
+damage = 2
+speed = 55.0
+aggression_radius = 620.0
+telegraph_time = 0.7
+parryable_melee = false
+parryable_projectile = true
+contact_damage = false
+armor = 1
+
+[sub_resource type="Resource" id="AI_golem"]
+script = ExtResource("3")
+kind = 9
+params = {}
+
+[resource]
+script = ExtResource("1")
+id = &"enemy.golem"
+display_name_key = "entity.golem.name"
+scene = ExtResource("4")
+tags = PackedStringArray("ground", "armored", "tank")
+stats = SubResource("Stats_golem")
+ai_profile = SubResource("AI_golem")
+overridable = PackedStringArray("max_hp", "damage", "speed", "armor")
+version = 1

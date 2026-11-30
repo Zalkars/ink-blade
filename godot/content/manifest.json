@@ -28,6 +28,13 @@
       "type": "EntityDef",
       "version": 1
     },
+    "enemy.golem": {
+      "category": 0,
+      "hash": "ccbbe8939fd2b476489c08412d1cd8dd186f2ee6a170acf015d338ce57a3f714",
+      "path": "res://content/entities/enemy_golem.tres",
+      "type": "EntityDef",
+      "version": 1
+    },
     "enemy.grunt": {
       "category": 0,
       "hash": "012fa6a0b66e0a01bc2820d4f3cf53a7861ed3932c14526397214aa57ff80f55",
