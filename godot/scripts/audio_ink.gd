@@ -11,6 +11,11 @@ const SAMPLE_RATE := 22050
 var muted := false
 
 var _voice_list: Array = []
+var _clip_list: Array = []  # Clip: готовые сэмплы одноразовых звуков
+var _clips: Dictionary = {}  # ключ звука -> Array из PackedFloat32Array (варианты)
+var _clip_pending: Dictionary = {}  # ключ -> число незавершённых рендеров
+var _clip_jobs: Array = []  # ClipJob: фоновые рендеры одноразовых звуков
+var _warming := false
 var _started := false
 var _ambient_on := false
 var _target_master := 0.72
@@ -54,6 +59,7 @@ func _init_out() -> void:
 		add_child(player)
 		_music_players[mode] = player
 		_render_theme_async(mode)
+	_warm_up()
 
 
 func unlock() -> void:
@@ -71,6 +77,9 @@ func _exit_tree() -> void:
 	for mode in _music_jobs:
 		WorkerThreadPool.wait_for_task_completion(_music_jobs[mode].task)
 	_music_jobs.clear()
+	for job in _clip_jobs:
+		WorkerThreadPool.wait_for_task_completion(job.task)
+	_clip_jobs.clear()
 	for mode in _music_players:
 		_music_players[mode].stop()
 	_music_players.clear()
@@ -86,17 +95,149 @@ func set_muted(m: bool) -> void:
 	_apply_music()
 
 
+## Одноразовые звуки: параметры голоса рендерятся в фоне один раз, дальше звук
+## играет готовыми сэмплами. Живой синтез стоил ~2 мкс на голос и сэмпл, и шесть
+## голосов удара съедали миллисекунды кадра. Шумовой голос тянет одно случайное
+## число, как и раньше, поэтому поток случайных чисел игры не меняется.
+const NOISE_VARIANTS := 3
+const NOISE_SEEDS := [1009, 4217, 8803]
+const CLIP_CACHE_MAX := 160
+const UNIT_GAIN := {"gain": 1.0}
+
+
+class Clip extends RefCounted:
+	var data := PackedFloat32Array()
+	var size := 0
+	var pos := 0
+	var gain := 1.0
+
+	func _init(samples: PackedFloat32Array, g: float) -> void:
+		data = samples
+		size = samples.size()
+		gain = g
+
+
+class ClipJob extends RefCounted:
+	var task := -1
+	var key := ""
+	var data := PackedFloat32Array()
+
+
 func tone(o: Dictionary) -> void:
-	if _playback == null or muted:
-		return
-	_voice_list.append(ToneVoice.new(o, SAMPLE_RATE))
+	_voice(false, o)
 
 
 func noise(o: Dictionary) -> void:
+	_voice(true, o)
+
+
+func _voice(is_noise: bool, o: Dictionary) -> void:
+	if _warming:
+		_queue_clip(is_noise, o)
+		return
 	if _playback == null or muted:
 		return
-	_voice_list.append(NoiseVoice.new(o, SAMPLE_RATE))
+	var key := _clip_key(is_noise, o)
+	var variants: Array = _clips.get(key, [])
+	if variants.is_empty():
+		# Звук ещё не отрендерен: играем живым голосом и заказываем клип на потом.
+		_voice_list.append(_new_voice(is_noise, o))
+		_queue_clip(is_noise, o)
+		return
+	var pick := 0
+	if is_noise and not o.has("seed"):
+		pick = randi_range(1, 2147483647)
+	var gain := float(o.get("gain", 0.12 if is_noise else 0.16))
+	_clip_list.append(Clip.new(variants[pick % variants.size()], gain))
 
+
+func _queue_clip(is_noise: bool, o: Dictionary) -> void:
+	var key := _clip_key(is_noise, o)
+	if _clips.has(key) or _clip_pending.has(key):
+		return
+	if _clips.size() + _clip_pending.size() >= CLIP_CACHE_MAX:
+		return
+	var want := NOISE_VARIANTS if is_noise and not o.has("seed") else 1
+	_clip_pending[key] = want
+	for v in want:
+		var job := ClipJob.new()
+		job.key = key
+		var voice = _new_voice(is_noise, _variant_dict(o, is_noise, v))
+		job.task = WorkerThreadPool.add_task(_render_clip.bind(job, voice), false, "sfx clip")
+		_clip_jobs.append(job)
+
+
+func _poll_clip_jobs() -> void:
+	for i in range(_clip_jobs.size() - 1, -1, -1):
+		var job: ClipJob = _clip_jobs[i]
+		if not WorkerThreadPool.is_task_completed(job.task):
+			continue
+		WorkerThreadPool.wait_for_task_completion(job.task)
+		_clip_jobs.remove_at(i)
+		var variants: Array = _clips.get(job.key, [])
+		variants.append(job.data)
+		_clips[job.key] = variants
+		var left: int = _clip_pending.get(job.key, 1) - 1
+		if left <= 0:
+			_clip_pending.erase(job.key)
+		else:
+			_clip_pending[job.key] = left
+
+
+## Все одноразовые звуки игры ставятся в очередь заранее: без живого синтеза
+## на первом ударе и без задержек при проигрывании.
+func _warm_up() -> void:
+	_warming = true
+	slash(1)
+	slash(2)
+	slash(3)
+	hit(false)
+	hit(true)
+	jump()
+	land(1.0)
+	dash()
+	kill()
+	hurt()
+	heal()
+	heal_loop()
+	pickup()
+	reward()
+	gate(true)
+	gate(false)
+	death()
+	deflect()
+	spawn()
+	ui()
+	ui_confirm()
+	_warming = false
+
+
+func _clip_key(is_noise: bool, o: Dictionary) -> String:
+	# Громкость не входит в ключ: клип рендерится при gain 1, громкость множит при проигрывании.
+	return ("n" if is_noise else "t") + var_to_str(o.merged(UNIT_GAIN, true))
+
+
+func _new_voice(is_noise: bool, o: Dictionary):
+	return NoiseVoice.new(o, SAMPLE_RATE) if is_noise else ToneVoice.new(o, SAMPLE_RATE)
+
+
+func _variant_dict(o: Dictionary, is_noise: bool, variant: int) -> Dictionary:
+	var d := o.merged(UNIT_GAIN, true)
+	if is_noise and not d.has("seed"):
+		d["seed"] = NOISE_SEEDS[variant]
+	return d
+
+
+static func _render_clip(job: ClipJob, voice) -> void:
+	job.data = render_voice(voice)
+
+
+## Голос целиком в сэмплы: тот же next(), что и при живом проигрывании.
+static func render_voice(voice) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	while (voice.delay_samples > 0 or not voice.finished()) and out.size() < SAMPLE_RATE * 4:
+		out.append(voice.next(SAMPLE_RATE))
+	return out
 
 # ---------- музыка: по одной теме на режим, цикл рендерится в фоне ----------
 const MUSIC_OFF_DB := -60.0
@@ -541,6 +682,12 @@ func _mix_frame() -> float:
 		mix += v.next(SAMPLE_RATE)
 		if v.finished():
 			_voice_list.remove_at(i)
+	for i in range(_clip_list.size() - 1, -1, -1):
+		var c: Clip = _clip_list[i]
+		mix += c.data[c.pos] * c.gain
+		c.pos += 1
+		if c.pos >= c.size:
+			_clip_list.remove_at(i)
 
 	if _ambient_on:
 		_ambient_t += 1.0 / SAMPLE_RATE
@@ -562,6 +709,7 @@ func _mix_frame() -> float:
 
 func _process(_delta: float) -> void:
 	_poll_music_jobs()
+	_poll_clip_jobs()
 	if _playback == null:
 		return
 	var avail := _playback.get_frames_available()

@@ -114,7 +114,7 @@ func _ready() -> void:
 	flow.open_settings()
 	await frames()
 	var settings = flow.settings
-	for kind in ["Button", "OptionButton", "CheckButton"]:
+	for kind in ["Button", "OptionButton"]:
 		check(not (settings.theme.get_stylebox("focus", kind) as StyleBoxFlat).draw_center, kind + " focus draws only border")
 	for dimensions in [Vector2i(1280,720), Vector2i(1560,720), Vector2i(1600,720), Vector2i(960,540)]:
 		get_window().size = dimensions
@@ -140,7 +140,9 @@ func _ready() -> void:
 	option.get_popup().hide()
 	settings.pages.current_tab = 3
 	await frames()
-	var toggle: CheckButton = settings.pages.get_child(3).find_children("*", "CheckButton", true, false)[0]
+	var toggles: Array = settings.pages.get_child(3).find_children("*", "Button", true, false).filter(func(b): return b.button_group != null)
+	check(toggles.size() >= 8 and toggles.all(func(b): return b.button_group.get_pressed_button() != null), "general toggles are segmented on/off buttons with a choice pressed")
+	var toggle: Button = toggles[0]
 	toggle.grab_focus()
 	pointer(toggle, true)
 	await frames()

@@ -130,23 +130,15 @@ static func flush_strokes() -> void:
 	_stroke_cols = PackedColorArray()
 	_stroke_idx = PackedInt32Array()
 
-static func _add_quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2,
-		ca_: Color, cb: Color, cc: Color, cd: Color) -> void:
+## Заливка треугольников идёт в общий пакет штрихов, чтобы порядок рисования не менялся.
+static func _batch_triangles(pv: PackedVector2Array, tris: PackedInt32Array, col: Color) -> void:
 	var base := _stroke_pts.size()
-	_stroke_pts.append(a)
-	_stroke_pts.append(b)
-	_stroke_pts.append(c)
-	_stroke_pts.append(d)
-	_stroke_cols.append(ca_)
-	_stroke_cols.append(cb)
-	_stroke_cols.append(cc)
-	_stroke_cols.append(cd)
-	_stroke_idx.append(base)
-	_stroke_idx.append(base + 1)
-	_stroke_idx.append(base + 2)
-	_stroke_idx.append(base)
-	_stroke_idx.append(base + 2)
-	_stroke_idx.append(base + 3)
+	_stroke_pts.append_array(pv)
+	_stroke_cols.resize(base + pv.size())
+	for i in pv.size():
+		_stroke_cols[base + i] = col
+	for t in tris:
+		_stroke_idx.append(base + t)
 
 # Строит сглаженную ленту по точкам и складывает её в общий буфер.
 static func _emit_stroke(pl: PackedVector2Array, col: Color, width: float) -> void:
@@ -181,10 +173,49 @@ static func _emit_stroke(pl: PackedVector2Array, col: Color, width: float) -> vo
 		left_f[i] = pl[i] + nrm * (hw + feather) * miter
 		right_f[i] = pl[i] - nrm * (hw + feather) * miter
 	var clear := Color(col.r, col.g, col.b, 0.0)
-	for i in n - 1:
-		_add_quad(left[i], right[i], right[i + 1], left[i + 1], col, col, col, col)
-		_add_quad(left_f[i], left[i], left[i + 1], left_f[i + 1], clear, col, col, clear)
-		_add_quad(right[i], right_f[i], right_f[i + 1], right[i + 1], col, clear, clear, col)
+	var segs := n - 1
+	var v := _stroke_pts.size()
+	var k := _stroke_idx.size()
+	_stroke_pts.resize(v + segs * 12)
+	_stroke_cols.resize(v + segs * 12)
+	_stroke_idx.resize(k + segs * 18)
+	for i in segs:
+		# Три четырёхугольника на отрезок: ядро и два прозрачных края.
+		var q := v + i * 12
+		var m := k + i * 18
+		_stroke_pts[q] = left[i]
+		_stroke_pts[q + 1] = right[i]
+		_stroke_pts[q + 2] = right[i + 1]
+		_stroke_pts[q + 3] = left[i + 1]
+		_stroke_pts[q + 4] = left_f[i]
+		_stroke_pts[q + 5] = left[i]
+		_stroke_pts[q + 6] = left[i + 1]
+		_stroke_pts[q + 7] = left_f[i + 1]
+		_stroke_pts[q + 8] = right[i]
+		_stroke_pts[q + 9] = right_f[i]
+		_stroke_pts[q + 10] = right_f[i + 1]
+		_stroke_pts[q + 11] = right[i + 1]
+		_stroke_cols[q] = col
+		_stroke_cols[q + 1] = col
+		_stroke_cols[q + 2] = col
+		_stroke_cols[q + 3] = col
+		_stroke_cols[q + 4] = clear
+		_stroke_cols[q + 5] = col
+		_stroke_cols[q + 6] = col
+		_stroke_cols[q + 7] = clear
+		_stroke_cols[q + 8] = col
+		_stroke_cols[q + 9] = clear
+		_stroke_cols[q + 10] = clear
+		_stroke_cols[q + 11] = col
+		for c in 3:
+			var b := q + c * 4
+			var j := m + c * 6
+			_stroke_idx[j] = b
+			_stroke_idx[j + 1] = b + 1
+			_stroke_idx[j + 2] = b + 2
+			_stroke_idx[j + 3] = b
+			_stroke_idx[j + 4] = b + 2
+			_stroke_idx[j + 5] = b + 3
 
 
 static func rgba(r: int, g: int, b: int, a: int) -> Color:
@@ -438,7 +469,10 @@ static func line(x1: float, y1: float, x2: float, y2: float, width := 2.0, color
 static func fill_poly(pts: Array, color2: Color, a := 1.0, jitter := 0.9, outline := false, outline_color = null, outline_width := 2.0, passes := 1) -> void:
 	if _cv == null or pts.size() < 3:
 		return
-	flush_strokes()
+	# Штрихи пакуются только при шероховатости, как в poly; иначе порядок держат прямые вызовы.
+	var batched := _stroke_on and stroke_roughness > 0.0
+	if not batched:
+		flush_strokes()
 	var d: Array = pts if jitter * stroke_roughness <= 0.0 else _wobble(pts, jitter * stroke_roughness, true)
 	if d.size() < 3:
 		return
@@ -448,8 +482,12 @@ static func fill_poly(pts: Array, color2: Color, a := 1.0, jitter := 0.9, outlin
 		pv = PackedVector2Array(pts)
 		tris = Geometry2D.triangulate_polygon(pv)
 	if not tris.is_empty():
-		RenderingServer.canvas_item_add_triangle_array(
-			_cv.get_canvas_item(), tris, pv, PackedColorArray([ca(color2, _alpha * a)]))
+		var fill := ca(color2, _alpha * a)
+		if batched:
+			_batch_triangles(pv, tris, fill)
+		else:
+			RenderingServer.canvas_item_add_triangle_array(
+				_cv.get_canvas_item(), tris, pv, PackedColorArray([fill]))
 	if outline:
 		poly(pts, outline_width, outline_color if outline_color != null else INK, a, jitter, true, passes)
 

@@ -116,6 +116,11 @@ func _ready() -> void:
 
 
 func _physics_process(_delta: float) -> void:
+	# Реплика, которую триггер открывает на пути к арене, ставит игру на паузу.
+	# Закрываем её так же, как конец диалога, иначе стресс-кадры не идут.
+	if is_instance_valid(_stress_flow) and _stress_flow.state == _stress_flow.State.DIALOGUE:
+		_stress_flow.dialogue.close()
+		_stress_flow._on_dialogue_finished("", "")
 	if not is_instance_valid(_stress_flow) or get_tree().paused:
 		return
 	_stress_tick += 1

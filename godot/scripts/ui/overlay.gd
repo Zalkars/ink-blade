@@ -8,6 +8,7 @@ signal chosen(action: String)
 enum Mode { PAUSE, DEAD, CLEARED }
 
 const UIText := preload("res://scripts/ui/ink_ui_text.gd")
+const Menu := preload("res://scripts/ui/ink_menu.gd")
 const FONT_TITLE := preload("res://assets/fonts/Underdog-Regular.ttf")
 const FONT_BOLD := preload("res://assets/fonts/PTSerif-Bold.ttf")
 const FONT_TEXT := preload("res://assets/fonts/PTSerif-Regular.ttf")
@@ -59,7 +60,7 @@ func open(m: int, subtitle: String = "") -> void:
 				["settings", "MENU_SETTINGS"],
 			]
 			if _debug_entry_visible():
-				rows.append(["debug", "debug.title"])
+				rows.append(["debug", "ui.pause.debug"])
 			rows.append_array([["restart", "ui.pause.restart"], ["menu", "ui.pause.menu"]])
 			_set_items(rows)
 			if flow != null and flow.is_testing_level():
@@ -69,7 +70,7 @@ func open(m: int, subtitle: String = "") -> void:
 					["settings", "MENU_SETTINGS"],
 				]
 				if _debug_entry_visible():
-					test_rows.append(["debug", "debug.title"])
+					test_rows.append(["debug", "ui.pause.debug"])
 				test_rows.append(["restart", "ui.pause.restart"])
 				_set_items(test_rows)
 			elif flow != null and flow.is_custom_route():
@@ -287,33 +288,16 @@ func _draw() -> void:
 	for i in labels.size():
 		var r := item_rect(i)
 		var on := i == selected
-		var cy := r.position.y + r.size.y * 0.5
-		if on:
-			InkR.srand(600 + i)
-			InkR.fill_poly([
-				Vector2(r.position.x + 6.0, r.position.y + 4.0),
-				Vector2(r.position.x + 12.0, r.end.y - 4.0),
-				Vector2(r.end.x - 6.0, r.end.y - 6.0),
-				Vector2(r.end.x - 12.0, r.position.y + 6.0),
-			], InkR.rgba(156, 33, 41, 34), 1.0, 0.8)
-			InkR.fill_poly([
-				Vector2(r.position.x + 14.0, cy - 7.0),
-				Vector2(r.position.x + 26.0, cy),
-				Vector2(r.position.x + 14.0, cy + 7.0),
-				Vector2(r.position.x + 19.0, cy),
-			], RED, 1.0, 0.5)
-		var col := RED if on else INK
+		Menu.draw_frame(r, on, Color(PAPER, 0.3), i)
 		var sz := (25 if _slots_open else 28) if CTL.touch_enabled else (17 if _slots_open else 20)
-		while sz > (22 if CTL.touch_enabled else 12) and FONT_BOLD.get_string_size(labels[i], HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x > r.size.x - 56.0:
-			sz -= 1
-		var baseline := cy + (FONT_BOLD.get_ascent(sz) - FONT_BOLD.get_descent(sz)) * 0.5
-		draw_string(FONT_BOLD, Vector2(r.position.x + 36.0, baseline), labels[i],
-			HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 56.0, sz, Color(col, 1.0 if on else 0.78))
-		if actions[i] in ["settings", "slots", "debug"]:
-			draw_string(FONT_BOLD, Vector2(r.end.x - 28.0, cy + 7.0), "›",
-				HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(INK, 0.7 if on else 0.35))
+		sz = Menu.fit_size(labels[i], r.size.x - 60.0, sz, 22 if CTL.touch_enabled else 16)
+		Menu.draw_label(self, r, labels[i], on, sz, actions[i] in Menu.SUBMENU)
 
 	InkR.line(pr.position.x + 30.0, pr.end.y - 52.0, pr.end.x - 30.0, pr.end.y - 52.0, 1.0, InkR.rgba(23, 19, 15, 46), 1.0, 0.8)
+	var hint := Menu.hint_text()
+	if not hint.is_empty():
+		draw_string(FONT_TEXT, Vector2(pr.position.x, pr.end.y - 22.0), hint,
+			HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 13, Color(INK, 0.6))
 
 
 

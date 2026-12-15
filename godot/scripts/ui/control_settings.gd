@@ -32,6 +32,7 @@ var difficulty_labels := {}
 var _guard := 0.0
 var _frame_layer: Control
 var _phone_theme := false
+var _device_page_seen := -1
 
 func _phone_layout() -> bool:
 	return CTL.touch_enabled or OS.has_feature("mobile")
@@ -59,6 +60,8 @@ func _resize_controls(node: Node) -> void:
 				child.custom_minimum_size.x = _field_width()
 		elif child is HSlider:
 			child.custom_minimum_size = Vector2(_field_width() - 80, _target_height())
+		elif child is HBoxContainer and child.get_parent() is HBoxContainer and child.get_parent().get_child(0) is Label:
+			child.custom_minimum_size.x = _field_width()
 		_resize_controls(child)
 
 func _target_height() -> float:
@@ -200,7 +203,7 @@ func _build_theme() -> Theme:
 	btn_focus.set_border_width_all(2)
 	btn_focus.set_corner_radius_all(0)
 
-	for kind in ["Button", "OptionButton", "CheckButton"]:
+	for kind in ["Button", "OptionButton"]:
 		t.set_stylebox("normal", kind, btn_normal)
 		t.set_stylebox("hover", kind, btn_hover)
 		t.set_stylebox("pressed", kind, btn_pressed)
@@ -468,8 +471,18 @@ func open() -> void:
 	_frame_layer.visible = true
 	_frame_layer.queue_redraw()
 	get_node("Background").queue_redraw()
+	_select_device_page()
 	pages.get_tab_bar().focus_mode = Control.FOCUS_ALL
 	pages.get_tab_bar().grab_focus()
+
+
+## Открывает вкладку устройства, которым игрок пользуется. Пока устройство то же,
+## вкладка остаётся той, где игрок был в последний раз.
+func _select_device_page() -> void:
+	var device_page := 2 if _phone_layout() or CTL.device == "touch" else (1 if CTL.device == "gamepad" else 0)
+	if device_page != _device_page_seen:
+		_device_page_seen = device_page
+		pages.current_tab = device_page
 
 
 func _save() -> void:
@@ -642,14 +655,27 @@ func go_back() -> void:
 		flow.close_settings()
 
 
+## Переключатель: два сегмента «ВКЛ» и «ВЫКЛ», выбранный закрашен красным.
+## Состояние видно без цвета, и отдельный стиль галочки не нужен.
 func toggle(parent: Node, key: String, value: bool, callback: Callable) -> void:
 	var line := row(parent, trc(key))
-	var control := CheckButton.new()
-	control.custom_minimum_size = Vector2(_field_width(), _target_height())
-	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	control.button_pressed = value
-	line.add_child(control)
-	control.toggled.connect(callback)
+	var segments := HBoxContainer.new()
+	segments.custom_minimum_size.x = _field_width()
+	segments.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(segments)
+	var group := ButtonGroup.new()
+	for state in [true, false]:
+		var choice := Button.new()
+		choice.text = trc("on" if state else "off")
+		choice.toggle_mode = true
+		choice.button_group = group
+		choice.button_pressed = state == value
+		choice.custom_minimum_size.y = _target_height()
+		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		segments.add_child(choice)
+		choice.toggled.connect(func(pressed: bool):
+			if pressed:
+				callback.call(state))
 
 
 func _build_difficulty(parent: Node) -> void:
@@ -728,15 +754,38 @@ func _refresh_difficulty_note() -> void:
 	difficulty_note.text = trc("story_parry") if difficulty_note.visible else ""
 
 
+## Заголовок группы в общих настройках: красные буквы и тонкая линия под ними.
+func section(parent: Node, key: String) -> void:
+	if parent.get_child_count() > 0:
+		var gap := Control.new()
+		gap.custom_minimum_size.y = 14
+		parent.add_child(gap)
+	var heading := Label.new()
+	heading.text = trc(key)
+	heading.add_theme_font_override("font", FONT_BOLD)
+	heading.add_theme_font_size_override("font_size", 20 if _phone_layout() else 15)
+	heading.add_theme_color_override("font_color", RED)
+	parent.add_child(heading)
+	var rule := HSeparator.new()
+	var line_style := StyleBoxLine.new()
+	line_style.color = Color(RED, 0.45)
+	line_style.thickness = 2
+	rule.add_theme_stylebox_override("separator", line_style)
+	parent.add_child(rule)
+
+
 func _build_general() -> void:
 	var column := page(trc("general"))
+	section(column, "section_difficulty")
 	_build_difficulty(column)
+	section(column, "section_sound")
 	toggle(column, "sound", not SND.muted, func(v: bool):
 		SND.set_muted(not v)
 		flow.save_preferences())
 	slider(column, trc("volume"), 0, 100, flow.master_volume * 100, func(v: float):
 		flow.master_volume = v / 100.0
 		flow.save_preferences())
+	section(column, "section_feedback")
 	toggle(column, "shake", flow.shake_enabled, func(v: bool):
 		flow.shake_enabled = v
 		flow.camera.offset = Vector2.ZERO
@@ -751,20 +800,6 @@ func _build_general() -> void:
 	toggle(column, "vibration", CTL.vibration_enabled, func(v: bool):
 		CTL.vibration_enabled = v
 		flow.save_preferences())
-	var line := row(column, trc("language"))
-	var language := OptionButton.new()
-	language.custom_minimum_size = Vector2(_field_width(), _target_height())
-	language.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var codes := L10N.languages()
-	for code in codes:
-		language.add_item(L10N.lang_name(code))
-	language.selected = codes.find(L10N.lang)
-	line.add_child(language)
-	language.item_selected.connect(func(i: int):
-		L10N.set_lang(codes[i])
-		flow.title_screen.refresh()
-		flow.hud._rebuild_hint()
-		_relabel.call_deferred())
 	var rate_line := row(column, trc("frame_rate"))
 	var rate := OptionButton.new()
 	rate.custom_minimum_size = Vector2(_field_width(), _target_height())
@@ -795,6 +830,21 @@ func _build_general() -> void:
 		toggle(column, "vsync", flow.vsync_enabled, func(v: bool):
 			flow.vsync_enabled = v
 			flow.save_preferences())
+	section(column, "section_language")
+	var line := row(column, trc("language"))
+	var language := OptionButton.new()
+	language.custom_minimum_size = Vector2(_field_width(), _target_height())
+	language.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var codes := L10N.languages()
+	for code in codes:
+		language.add_item(L10N.lang_name(code))
+	language.selected = codes.find(L10N.lang)
+	line.add_child(language)
+	language.item_selected.connect(func(i: int):
+		L10N.set_lang(codes[i])
+		flow.title_screen.refresh()
+		flow.hud._rebuild_hint()
+		_relabel.call_deferred())
 
 
 func _relabel() -> void:

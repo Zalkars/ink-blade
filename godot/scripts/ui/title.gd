@@ -16,6 +16,7 @@ const FONT_BOLD := preload("res://assets/fonts/PTSerif-Bold.ttf")
 const FONT_TEXT := preload("res://assets/fonts/PTSerif-Regular.ttf")
 const UIText := preload("res://scripts/ui/ink_ui_text.gd")
 const PlayerArt := preload("res://scripts/visuals/player_visual.gd")
+const Menu := preload("res://scripts/ui/ink_menu.gd")
 
 const INK := Color("#17130f")
 const RED := Color("#9c1f24")
@@ -426,16 +427,7 @@ func _draw() -> void:
 	for i in items.size():
 		var r := item_rect(i)
 		var on := i == selected
-		if on:
-			InkR.srand(500 + i)
-			InkR.rect(r.position.x, r.position.y, r.size.x, r.size.y,
-				Color(PAPER, 0.92), Color(RED, 0.75), 2.0, 1.0, 0.9)
-			InkR.rect(r.position.x + 1.0, r.position.y + 2.0, 4.0, r.size.y - 4.0,
-				RED, null, 0.0, 1.0, 0.5, false)
-		else:
-			InkR.srand(520 + i)
-			InkR.rect(r.position.x, r.position.y, r.size.x, r.size.y,
-				Color(PAPER, 0.6 if CTL.touch_enabled else 0.45), null, 0.0, 1.0, 0.6, false)
+		Menu.draw_frame(r, on, Color(PAPER, 0.6 if CTL.touch_enabled else 0.45), i)
 		var label := items[i]
 		if _slots_open and i < _slot_keys.size():
 			if _slot_keys[i] == _active_slot():
@@ -446,11 +438,14 @@ func _draw() -> void:
 				HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 30.0, 15, INK)
 			continue
 		var font_max := (28 if _slots_open or _confirm_play else 32) if CTL.touch_enabled else (21 if _slots_open or _confirm_play else 27)
-		var font_sz := _fit_font(label, r.size.x - 40.0, font_max, 22 if CTL.touch_enabled else 14)
-		var baseline := r.position.y + (r.size.y + FONT_BOLD.get_ascent(font_sz) - FONT_BOLD.get_descent(font_sz)) * 0.5
-		draw_string(FONT_BOLD, Vector2(r.position.x + 24.0, baseline), label,
-			HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 48.0, font_sz, RED if on else INK)
+		var font_sz := _fit_font(label, r.size.x - 60.0, font_max, 22 if CTL.touch_enabled else 14)
+		Menu.draw_label(self, r, label, on, font_sz, actions[i] in Menu.SUBMENU)
 
+	var hint := Menu.hint_text()
+	if not hint.is_empty():
+		var hint_w := FONT_TEXT.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 28.0
+		draw_rect(Rect2(84.0, size.y - 42.0, hint_w, 26.0), Color(PAPER, 0.82))
+		draw_string(FONT_TEXT, Vector2(98.0, size.y - 24.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(INK, 0.8))
 	var version_label := L10N.t("ui.title.version")
 	draw_rect(Rect2(size.x - 150.0, size.y - 42.0, 138.0, 26.0), Color(PAPER, 0.82))
 	draw_string(FONT_TEXT, Vector2(size.x - 140.0, size.y - 24.0),
@@ -472,7 +467,7 @@ func _draw_quit_modal() -> void:
 		pr.position.y + 66.0, 32.0, InkR.F_TITLE, InkR.A_CENTER, INK, 1.0, 3.0)
 	InkR.line(pr.position.x + 34.0, pr.position.y + 82.0, pr.end.x - 34.0, pr.position.y + 82.0,
 		2.0, InkR.rgba(156, 33, 41, 160), 1.0, 1.0)
-	UIText.paragraph(self, FONT_TEXT, L10N.t("ui.new_game.warning"),
+	UIText.paragraph(self, FONT_TEXT, _quit_texts()[0],
 		Rect2(pr.position.x + 34.0, pr.position.y + 96.0, pr.size.x - 68.0, 56.0), 18, Color(INK, 0.78))
 	for i in 2:
 		var rr := _quit_choice_rect(i)
@@ -481,10 +476,16 @@ func _draw_quit_modal() -> void:
 		InkR.rect(rr.position.x, rr.position.y, rr.size.x, rr.size.y,
 			Color(RED, 0.9) if on else Color(PAPER, 0.9),
 			RED if on else Color(INK, 0.7), 2.0, 1.0, 0.8)
-		var text := L10N.t("ui.new_game.cancel") if i == 0 else L10N.t("ui.title.quit")
-		var baseline := rr.position.y + (rr.size.y + FONT_BOLD.get_ascent(22) - FONT_BOLD.get_descent(22)) * 0.5
+		var text: String = _quit_texts()[1] if i == 0 else _quit_texts()[2]
+		var font_sz := Menu.fit_size(text, rr.size.x - 24.0, 22, 16)
+		var baseline := rr.position.y + (rr.size.y + FONT_BOLD.get_ascent(font_sz) - FONT_BOLD.get_descent(font_sz)) * 0.5
 		draw_string(FONT_BOLD, Vector2(rr.position.x, baseline), text,
-			HORIZONTAL_ALIGNMENT_CENTER, rr.size.x, 22, PAPER if on else INK)
+			HORIZONTAL_ALIGNMENT_CENTER, rr.size.x, font_sz, PAPER if on else INK)
+
+
+func _quit_texts() -> Array[String]:
+	var texts: Array[String] = [L10N.t("ui.quit.body"), L10N.t("ui.quit.stay"), L10N.t("ui.quit.exit")]
+	return texts
 
 
 func _quit_modal_rect() -> Rect2:
@@ -495,7 +496,7 @@ func _quit_modal_rect() -> Rect2:
 
 func _quit_choice_rect(i: int) -> Rect2:
 	var pr := _quit_modal_rect()
-	var bw := minf(200.0, (pr.size.x - 60.0) * 0.5)
+	var bw := minf(240.0, (pr.size.x - 60.0) * 0.5)
 	var total := bw * 2.0 + 16.0
 	return Rect2(pr.position.x + (pr.size.x - total) * 0.5 + i * (bw + 16.0),
 		pr.end.y - 78.0, bw, 52.0)
