@@ -245,6 +245,9 @@ func hit(damage: int, from_dir: int, _knock: float = KNOCKBACK, raw := false, he
 			var point := global_position + Vector2(0.0, -28.0)
 			InkFx.sparks(point.x, point.y, 0.0, 12, InkR.RED)
 			CombatFx.burst(self, point, Vector2.UP, CombatFx.RED, 16)
+			# Broken plate chips read as armour, not as a generic red hit.
+			InkFx.ink_burst(point.x, point.y - 6.0, 7, 190, [ARMOR, ARMOR_DARK, BONE], 3, false, null, 0, 0, 900)
+			InkFx.ring(point.x, point.y, 5.0, 30.0, ARMOR, 0.3, 2.0)
 			InkFx.add_shake(3.0)
 			SND.deflect()
 		armor_t = ARMOR_BREAK_TIME
@@ -286,6 +289,15 @@ func _draw() -> void:
 	InkR.save()
 	InkR.t_translate(0, 22)
 	InkR.t_scale(f, 1.0)
+	var slam_k := clampf(state_t / SLAM_TIME, 0.0, 1.0) if state == State.SLAM else 0.0
+	if slam_k > 0.0:
+		InkR.t_scale(1.0 + 0.035 * slam_k, 1.0 - 0.03 * slam_k)
+
+	# Дальняя рука: второй кулак держит силуэт массивным и симметричным.
+	var back_sway := sin(_wob * 2.2) * 2.0
+	InkR.line(-18, -30, -25 + back_sway, -11, 6.2, INK, 1.0, 0.5)
+	InkR.circle(-25 + back_sway, -9, 7.2, INK, BONE, 1.8, 1.0, 0.3, 9)
+	InkR.line(-29 + back_sway, -11, -23 + back_sway, -7, 0.8, BONE, 0.45, 0.2)
 
 	# Ноги: две тяжёлые опоры, слегка пружинят при ходьбе.
 	var step := sin(_wob * 5.0) * 2.0 if absf(velocity.x) > 4.0 else 0.0
@@ -343,19 +355,65 @@ func _draw() -> void:
 	]
 	InkR.fill_poly(head, fill, 1.0, 0.9)
 	InkR.poly(head, 2.4, BONE, 0.9, 0.7, true)
-	InkR.circle(0, -49, 3.4, RED, null, 2.0, 0.9, 0.3, 8, false)
+	var eye_k := 0.0
+	if state == State.RAISE:
+		eye_k = 1.0 - state_t / maxf(slam_time, 0.01)
+	elif state == State.SLAM:
+		eye_k = state_t / SLAM_TIME
+	if eye_k > 0.02:
+		var glow := 0.5 + 0.5 * sin(_wob * 12.0)
+		InkR.fill_circle_color(0, -49, 6.0 + 4.0 * eye_k * glow, RED, 0.14 + 0.16 * eye_k)
+	InkR.circle(0, -49, 3.4 + eye_k * 0.9, RED, null, 2.0, 0.9, 0.3, 8, false)
 	InkR.line(-9, -53, -2, -51, 1.2, BONE, 0.6, 0.4)
 	InkR.line(9, -53, 2, -51, 1.2, BONE, 0.6, 0.4)
 
 	# Рука: в замахе поднимается над головой, после удара падает на землю.
 	var arm := _arm_point()
-	InkR.line(23, -28, arm.x, arm.y, 7.0, INK, 1.0, 0.5)
-	InkR.circle(arm.x, arm.y, 9.0, fill, BONE, 2.2, 1.0, 0.3, 10)
+	var shoulder := Vector2(23, -28)
+	var elbow := shoulder.lerp(arm, 0.55) + Vector2(3.0, 2.0)
+	InkR.line(shoulder.x, shoulder.y, elbow.x, elbow.y, 7.6, INK, 1.0, 0.5)
+	InkR.line(elbow.x, elbow.y, arm.x, arm.y, 6.2, INK, 1.0, 0.5)
+	InkR.circle(arm.x, arm.y, 9.2, fill, BONE, 2.2, 1.0, 0.3, 10)
+	if is_armored():
+		InkR.arc(arm.x, arm.y, 6.2, -2.45, -0.75, 1.3, ARMOR, 0.95, 0.4)
+	InkR.line(arm.x - 4.0, arm.y + 3.0, arm.x + 1.0, arm.y + 4.0, 0.9, BONE, 0.45, 0.3)
+	InkR.line(arm.x + 2.0, arm.y + 4.5, arm.x + 5.0, arm.y + 1.0, 0.9, BONE, 0.4, 0.3)
 	InkR.restore()
 
+	# Ground warning while the fist is up, then the impact blast.
+	var impact := Vector2(f * 54.0, 34.0)
+	if state == State.RAISE:
+		var warn := 1.0 - state_t / maxf(slam_time, 0.01)
+		var pulse := 0.5 + 0.5 * sin(_wob * 13.0)
+		var fist := Vector2(arm.x * f, arm.y + 22.0)
+		# Dashed fall line ties the raised fist to the floor reticle.
+		for i in 5:
+			var t0 := 0.18 + float(i) * 0.15
+			var p0 := fist.lerp(impact, t0)
+			var p1 := fist.lerp(impact, minf(1.0, t0 + 0.075))
+			InkR.line(p0.x, p0.y, p1.x, p1.y, 1.6, RED, 0.18 + 0.28 * warn, 0.5)
+		for i in 5:
+			var a0 := _wob * 1.7 + float(i) * TAU / 5.0
+			InkR.arc(impact.x, impact.y, 13.0 + 21.0 * warn, a0, a0 + 0.72,
+				2.4, INK, 0.18 + 0.2 * warn, 0.6)
+			InkR.arc(impact.x, impact.y, 13.0 + 21.0 * warn, a0 + 0.04, a0 + 0.68,
+				1.8, RED, 0.34 + 0.42 * warn, 0.5)
+		InkR.fill_circle_color(impact.x, impact.y, 5.0 + 9.0 * warn * pulse, RED, 0.18 + 0.2 * warn)
 	if state == State.SLAM and state_t > 0.0:
 		var k := state_t / SLAM_TIME
-		InkR.line(f * 28.0, 34.0, f * 64.0, 36.0, 4.0, Color(RED, 0.8 * k), true)
+		InkR.arc(impact.x, impact.y, 11.0 + (1.0 - k) * 42.0 + 2.0, PI + 0.18, TAU - 0.18,
+			4.8, INK, 0.34 * k, 0.7)
+		InkR.arc(impact.x, impact.y, 11.0 + (1.0 - k) * 42.0, PI + 0.18, TAU - 0.18,
+			3.6, RED, 0.9 * k, 0.6)
+		InkR.fill_circle_color(impact.x, impact.y, 9.0 + 11.0 * (1.0 - k), RED, 0.50 * k)
+		InkR.fill_circle_color(impact.x, impact.y, 7.0, INK, 0.18 * k)
+		InkR.fill_circle_color(impact.x, impact.y, 4.0, BONE, 0.30 * k)
+		for i in 4:
+			var a := PI + 0.45 + float(i) * 0.72
+			var r0 := 12.0 + (1.0 - k) * 8.0
+			var r1 := r0 + 16.0 * (1.0 - k)
+			InkR.line(impact.x + cos(a) * r0, impact.y + sin(a) * r0,
+				impact.x + cos(a) * r1, impact.y + sin(a) * r1, 2.2, INK, 0.6 * k, 0.5)
 	if marked_t > 0.0:
 		CombatMark.draw_slash(self, Vector2(-26, -48), Vector2(26, 18))
 	if stun_t > 0.0:
@@ -366,7 +424,9 @@ func _draw() -> void:
 func _arm_point() -> Vector2:
 	if state == State.RAISE:
 		var k := 1.0 - state_t / maxf(slam_time, 0.01)
-		return Vector2(24.0, -30.0 - 30.0 * clampf(k, 0.0, 1.0))
+		k = clampf(k, 0.0, 1.0)
+		# The fist rises over the head, not just out to the side.
+		return Vector2(18.0 - 10.0 * k, -30.0 - 38.0 * k)
 	if state == State.SLAM:
 		return Vector2(38.0, 18.0)
 	return Vector2(28.0, -8.0)

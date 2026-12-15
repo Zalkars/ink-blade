@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "gallery_whisper",
+  "lines": [
+    {
+      "speaker": "dialogue.gallery_whisper.name",
+      "text": "dialogue.gallery_whisper.1"
+    }
+  ]
+}

@@ -9,14 +9,18 @@ signal cleared
 signal checkpoint_reached(id: String, pos: Vector2)
 signal enemy_died(id: String)
 signal trigger_reached(id: String, spec: Dictionary)
-signal prop_collected(display_name_key: String)
+signal prop_collected(display_name_key: String, kind: String)
 
 const DEFAULT_DATA := "res://content/levels/arena_01.json"
 ## Временные ID не попадают в сохранение: дети деления, призывы босса,
 ## двойники элит и debug-спавн.
 const TEMP_ID_PREFIXES := ["split_", "summon_", "spawn_", "twin_"]
 const LevelDecor := preload("res://scripts/world/level_decor.gd")
-const BAKE_DISTANCE := 2600.0
+## Враги дальше этого радиуса от игрока не тикают. Радиус заметно больше
+## кадра (включая широкие экраны), поэтому пробуждение не видно.
+const ENEMY_ACTIVE_RADIUS := 2200.0
+const ENEMY_SLEEP_RADIUS := 2600.0
+const ENEMY_CULL_INTERVAL := 0.2
 
 const PAPER := Color("#f1e6d0")
 
@@ -25,6 +29,7 @@ const PAPER := Color("#f1e6d0")
 var spawn_point := Vector2.ZERO
 var entrance_point := Vector2.ZERO
 var devices: RoomDevices
+var water: WaterZones
 var bounds := Rect2(0.0, 0.0, 2560.0, 720.0)
 var enemies: Array = []
 var checkpoints: Array = []
@@ -36,7 +41,7 @@ var _summon_serial := 0
 var _twin_serial := 0
 var triggers: Array = []
 var fired_triggers: Array[String] = []
-var boss: Keeper
+var boss
 var tile_layer: TileMapLayer
 var one_way_cells := 0
 var _one_way_tiles: Dictionary[Vector2i, Vector2i] = {}
@@ -57,16 +62,18 @@ var world_state: Dictionary = {}
 
 var _player: Player
 var _backdrop: _BackdropLayer
+var _frame: _FrameLayer
 var _strips_root: Node2D
 var _fallback: _FallbackLayer
 var _dynamic: _DynamicDecorLayer
 var _platform_art: _PlatformLayer
 var _baked_strips: Dictionary = {}
-var _bake_range := Vector2i(-1, -1)
 var _baking := false
 var _candles: Array = []
 var _grass: Array = []
 var _dust: Array = []
+var _cull_accum := 0.0
+var _sleeping_enemies: Dictionary = {}
 
 
 class _BackdropLayer extends Node2D:
@@ -76,8 +83,14 @@ class _BackdropLayer extends Node2D:
 	var vp_w := 1280.0
 	var vp_h := 720.0
 	var paper: Texture2D
+	## Фон пересобирается только при движении камеры; на 120 Гц это каждый
+	## кадр. Параллакс настолько медленный, что 60 Гц пересборки не отличимы,
+	## зато вдвое реже триангулируют солнце и гребни.
+	const REDRAW_INTERVAL := 1.0 / 60.0
+	var _redraw_wait := 0.0
+	var _redraw_pending := false
 
-	func _process(_delta: float) -> void:
+	func _process(delta: float) -> void:
 		var cam := get_viewport().get_camera_2d()
 		var vp := get_viewport_rect().size
 		var center := cam.get_screen_center_position() if cam != null else Vector2(640.0, 360.0)
@@ -89,11 +102,33 @@ class _BackdropLayer extends Node2D:
 			vp_w = width
 			vp_h = height
 			paper = InkR.tex_paper
+			_redraw_pending = true
+		_redraw_wait -= delta
+		if _redraw_pending and _redraw_wait <= 0.0:
+			_redraw_pending = false
+			_redraw_wait = REDRAW_INTERVAL
 			queue_redraw()
 
 	func _draw() -> void:
 		if is_instance_valid(owner_level):
-			LevelDecor.draw_backdrop(self, Vector2(cam_x, cam_y), Vector2(vp_w, vp_h), owner_level.bounds)
+			var tint := LevelDecor.zone_tint(cam_x) if owner_level.uses_hall_zones() else Color.WHITE
+			LevelDecor.draw_backdrop(self, Vector2(cam_x, cam_y), Vector2(vp_w, vp_h), owner_level.bounds, tint)
+
+
+class _FrameLayer extends Node2D:
+	## Кромка по краям кадра: держит цвет зоны и не закрывает героя в центре.
+	var owner_level: Level
+
+	func _process(_delta: float) -> void:
+		queue_redraw()
+
+	func _draw() -> void:
+		if not is_instance_valid(owner_level):
+			return
+		var cam := get_viewport().get_camera_2d()
+		var center := cam.get_screen_center_position() if cam != null else Vector2(640.0, 360.0)
+		var edge := LevelDecor.zone_edge(center.x) if owner_level.uses_hall_zones() else LevelDecor.INK_DARK
+		LevelDecor.draw_frame(self, center, get_viewport_rect().size, edge)
 
 
 class _FallbackLayer extends Node2D:
@@ -102,7 +137,12 @@ class _FallbackLayer extends Node2D:
 
 	func _process(_delta: float) -> void:
 		if is_instance_valid(owner_level):
-			visible = owner_level._background_enabled and not owner_level._all_strips_baked()
+			if owner_level._all_strips_baked():
+				# Все полосы запечены: слой скрыт. Процесс не отключаем, иначе он
+				# не вернётся, если полосы снова станут незапечёнными.
+				visible = false
+				return
+			visible = owner_level._background_enabled
 			var strips := _visible_strips()
 			if visible and strips != _last_strips:
 				_last_strips = strips
@@ -136,14 +176,26 @@ class _FallbackLayer extends Node2D:
 
 class _PlatformLayer extends Node2D:
 	var owner_level: Level
+	## Индекс платформы -> готовый спрайт из запечённой текстуры.
+	var baked: Dictionary = {}
 
 	func _draw() -> void:
+		# Пока текстура платформы не запечена, рисуем её старым способом:
+		# уровень не мигает, а после запекания слой не даёт ни одной команды.
+		var specs: Array = owner_level.data.get("one_ways", [])
+		var pending := false
+		for i in specs.size():
+			if baked.has(i):
+				continue
+			pending = true
+			break
+		if not pending:
+			return
 		InkR.init_static()
 		InkR.set_canvas(self)
 		InkR.begin_frame(0.0)
-		var specs: Array = owner_level.data.get("one_ways", [])
 		for i in specs.size():
-			if owner_level.is_platform_erased(i):
+			if baked.has(i) or owner_level.is_platform_erased(i):
 				continue
 			LevelDecor.draw_surface(owner_level._rect_of(specs[i]), true, owner_level.bounds)
 
@@ -151,10 +203,16 @@ class _PlatformLayer extends Node2D:
 class _DynamicDecorLayer extends Node2D:
 	var owner_level: Level
 	var t := 0.0
+	var _redraw_accum := 0.0
 
 	func _process(delta: float) -> void:
 		t += delta
-		queue_redraw()
+		# Свечи и трава меняются плавно; 60 Гц достаточно, а на 120 Гц
+		# повторная сборка геометрии только тратит кадр.
+		_redraw_accum += delta
+		if _redraw_accum >= 1.0 / 60.0:
+			_redraw_accum = 0.0
+			queue_redraw()
 
 	func _draw() -> void:
 		if not is_instance_valid(owner_level):
@@ -173,11 +231,16 @@ class _DynamicDecorLayer extends Node2D:
 		for g in owner_level._grass:
 			if g.x >= vx0 and g.x <= vx1:
 				LevelDecor.draw_grass_tuft(g.x, g.y, t, g.seed)
-		if InkFx.particles_enabled:
-			for d in owner_level._dust:
-				if d.x >= vx0 and d.x <= vx1:
-					var yy: float = d.y + sin(t * d.sp + d.ph) * 14.0
-					InkR.fill_circle_color(d.x + sin(t * 0.25 + d.ph) * 6.0, yy, d.r, InkR.INK, d.a)
+		# Ambient dust is scenery, not a combat particle. It must stay visible
+		# when the debug menu disables particles.
+		var fans: Array = []
+		var alphas: Array = []
+		for d in owner_level._dust:
+			if d.x >= vx0 and d.x <= vx1:
+				var yy: float = d.y + sin(t * d.sp + d.ph) * 14.0
+				fans.append(Transform2D(Vector2(d.r, 0.0), Vector2(0.0, d.r), Vector2(d.x + sin(t * 0.25 + d.ph) * 6.0, yy)))
+				alphas.append(d.a)
+		InkR.fill_discs(fans, InkR.INK, alphas)
 
 
 func _ready() -> void:
@@ -212,11 +275,20 @@ func _build() -> void:
 	_build_tiles()
 	_build_triggers()
 	_build_props()
+	water = WaterZones.new()
+	water.name = "Water"
+	add_child(water)
+	water.setup(data.get("water", []))
 	devices = RoomDevices.new()
 	devices.name = "RoomDevices"
 	add_child(devices)
 	var saved_switches = world_state.get("switches", [])
 	devices.setup(data, saved_switches if saved_switches is Array else [])
+	for spec in triggers:
+		if fired_triggers.has(String(spec.get("id", ""))):
+			_move_trigger_water(spec, true)
+	for id in killed_ids:
+		_apply_kill_effects(id, true)
 
 	var index := 0
 	for spec in data.get("placements", []):
@@ -251,10 +323,10 @@ func _build_props() -> void:
 		add_child(pickup)
 
 
-func _on_prop_collected(id: String, display_name_key: String) -> void:
+func _on_prop_collected(id: String, display_name_key: String, kind: String) -> void:
 	if not collected_props.has(id):
 		collected_props.append(id)
-		prop_collected.emit(display_name_key)
+		prop_collected.emit(display_name_key, kind)
 
 
 func _build_visual_layers() -> void:
@@ -287,10 +359,23 @@ func _build_visual_layers() -> void:
 	_dynamic.owner_level = self
 	add_child(_dynamic)
 
+	_frame = _FrameLayer.new()
+	_frame.name = "EdgeFrame"
+	_frame.owner_level = self
+	_frame.z_index = 6
+	add_child(_frame)
+
 	var has_renderer := DisplayServer.get_name() != "headless"
 	set_process(has_renderer)
 	if has_renderer:
 		_bake_strips_async()
+		if _platform_art != null:
+			_bake_platforms_async()
+
+
+## Ориентиры зон и их палитра есть только у ch01_hall.
+func uses_hall_zones() -> bool:
+	return str(data.get("landmarks", data.get("id", ""))) == "ch01_hall"
 
 
 func _populate_dynamic_decor() -> void:
@@ -299,9 +384,15 @@ func _populate_dynamic_decor() -> void:
 	_dust.clear()
 	var lid := str(data.get("landmarks", data.get("id", "ch01_hall")))
 	if lid == "ch01_hall":
-		for x in [92.0, 520.0, 1320.0, 2370.0, 3210.0, 3320.0, 3810.0, 4480.0, 5720.0, 6830.0, 7160.0, 8400.0, 9390.0, 10280.0, 11350.0, 12780.0, 13910.0]:
+		var candle_x := [92.0, 520.0, 1320.0, 2370.0, 3210.0, 3320.0, 3810.0, 4480.0, 5720.0, 6830.0, 7160.0, 8400.0, 9390.0, 10280.0, 11350.0, 12780.0, 13910.0]
+		var candle_s := [0.85, 1.0, 0.78, 0.92]
+		for i in candle_x.size():
+			var x: float = candle_x[i]
 			var feet := LevelDecor._floor_y_at(x, data)
-			_candles.append({"x": x, "y": feet, "s": 0.8 if x < 11264.0 else 1.0})
+			# The old hall varied candle heights; a single scale flattened the
+			# row into identical props.
+			_candles.append({"x": x, "y": feet,
+				"s": float(candle_s[i % candle_s.size()]) * (1.1 if x >= 11264.0 else 1.0)})
 	elif lid in ["arena_01", "test_gallery"]:
 		for x in [92.0, 1240.0, 2360.0]:
 			var floor := LevelDecor.support_at(data, x, 576.0, 12.0)
@@ -322,13 +413,15 @@ func _populate_dynamic_decor() -> void:
 	var rnd := func() -> float:
 		seed_v = int((seed_v * 16807) % 2147483647)
 		return float(seed_v - 1) / 2147483646.0
-	var count := int(bounds.size.x / 160.0)
+	# Slightly denser than the perf pass left it: the first hall showed about
+	# thirty motes per screen, and they were part of the paper texture.
+	var count := maxi(40, int(bounds.size.x / 95.0))
 	for i in count:
 		_dust.append({
 			"x": 40.0 + rnd.call() * (bounds.size.x - 80.0),
 			"y": 90.0 + rnd.call() * 440.0,
-			"r": 1.2 + rnd.call() * 2.4,
-			"a": 0.05 + rnd.call() * 0.11,
+			"r": 1.1 + rnd.call() * 2.2,
+			"a": 0.06 + rnd.call() * 0.13,
 			"sp": 0.25 + rnd.call() * 0.55,
 			"ph": rnd.call() * 10.0,
 		})
@@ -352,13 +445,9 @@ func _bake_focus_x() -> float:
 func _process(_delta: float) -> void:
 	if _baking or not is_instance_valid(_strips_root) or _all_strips_baked():
 		return
-	var focus := _bake_focus_x()
-	var strips := Vector2i(
-		ceili((focus - BAKE_DISTANCE) / LevelDecor.STRIP_W - 0.5),
-		floori((focus + BAKE_DISTANCE) / LevelDecor.STRIP_W - 0.5))
-	if strips != _bake_range:
-		_bake_range = strips
-		_bake_strips_async()
+	# Полосы запекаются все: уровень не возвращается к живой отрисовке
+	# при движении назад и не тратит кадры на перестройку геометрии.
+	_bake_strips_async()
 
 
 func _bake_strips_async() -> void:
@@ -368,13 +457,13 @@ func _bake_strips_async() -> void:
 	while is_instance_valid(self) and is_inside_tree():
 		var focus_x := _bake_focus_x()
 		var best := -1
-		var best_dist := BAKE_DISTANCE
+		var best_dist := INF
 		for i in total:
 			if _baked_strips.has(i):
 				continue
 			var cx := (float(i) + 0.5) * LevelDecor.STRIP_W
 			var d := absf(cx - focus_x)
-			if d <= best_dist:
+			if d < best_dist:
 				best_dist = d
 				best = i
 		if best < 0:
@@ -413,6 +502,56 @@ func _bake_strips_async() -> void:
 	_baking = false
 
 
+## Запекает рисунок каждой односторонней платформы в маленькую текстуру.
+## Живой рисунок платформы — это сотни команд на кадр (штриховка, цепочки,
+## пунктир); запечённый спрайт — одна. Кадр уровня не мигает: до готовности
+## текстуры платформа рисуется старым слоем.
+func _bake_platforms_async() -> void:
+	var specs: Array = data.get("one_ways", [])
+	for i in specs.size():
+		if not is_instance_valid(self) or not is_inside_tree():
+			return
+		if _platform_art.baked.has(i):
+			continue
+		var rect := _rect_of(specs[i])
+		var tile := float(InkTileset.SIZE)
+		rect = Rect2((rect.position / tile).round() * tile,
+			(rect.end / tile).round() * tile - (rect.position / tile).round() * tile)
+		if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+			continue
+		var offset := Vector2(rect.position.x - 10.0, rect.position.y - 60.0)
+		var size := Vector2i(ceili(rect.size.x + 20.0), ceili(rect.size.y + 88.0))
+		var sub := SubViewport.new()
+		sub.size = size
+		sub.disable_3d = true
+		sub.transparent_bg = true
+		sub.render_target_update_mode = SubViewport.UPDATE_ONCE
+		var node := InkBakeNode.new()
+		node.fn = func(cv: CanvasItem):
+			InkR.init_static()
+			InkR.set_canvas(cv)
+			InkR.begin_frame(0.0)
+			InkR.t_translate(-offset.x, -offset.y)
+			LevelDecor.draw_surface(rect, true, bounds)
+			InkR.set_canvas(null)
+		sub.add_child(node)
+		add_child(sub)
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+		if not is_instance_valid(self) or not is_instance_valid(sub):
+			return
+		node.queue_free()
+		var sp := Sprite2D.new()
+		sp.name = "Platform_%d" % i
+		sp.centered = false
+		sp.position = offset
+		sp.texture = sub.get_texture()
+		sp.visible = not is_platform_erased(i)
+		_platform_art.add_child(sp)
+		_platform_art.baked[i] = sp
+		_platform_art.queue_redraw()
+
+
 ## Триггеры — точки сюжета. Срабатывают один раз, когда игрок доходит до x.
 ## Сам разговор запускает game_flow: уровень не знает про UI.
 func _build_triggers() -> void:
@@ -446,15 +585,45 @@ static func move_ground_enemy(enemy: CharacterBody2D) -> void:
 
 func _physics_process(delta: float) -> void:
 	_tick_erased_platforms(delta)
+	_update_enemy_activity(delta)
 	if _player == null or not is_instance_valid(_player):
 		return
 	for spec in triggers:
 		var id := String(spec.get("id", ""))
 		if fired_triggers.has(id):
 			continue
-		if _player.global_position.x >= float(spec.get("x", 0)):
+		if _player.global_position.x >= float(spec.get("x", 0)) and _unlocked(spec):
 			fired_triggers.append(id)
+			_move_trigger_water(spec, false)
 			trigger_reached.emit(id, spec)
+
+
+## Дальние враги не тикают: глава длиной 14 080 px держит 30 актёров,
+## и их физика на телефоне съедала бюджет 120 Гц. Радиус с запасом больше
+## кадра, а пробуждение проверяется 5 раз в секунду — граница незаметна.
+func _update_enemy_activity(delta: float) -> void:
+	if _player == null or not is_instance_valid(_player):
+		return
+	_cull_accum += delta
+	if _cull_accum < ENEMY_CULL_INTERVAL:
+		return
+	_cull_accum = 0.0
+	var focus := _player.global_position
+	for enemy in enemies:
+		if not is_instance_valid(enemy) or not enemy is Node2D:
+			continue
+		if is_boss(enemy) and enemy.engaged:
+			continue
+		var distance := (enemy as Node2D).global_position.distance_to(focus)
+		var sleeping := _sleeping_enemies.has(enemy)
+		if sleeping and distance < ENEMY_ACTIVE_RADIUS:
+			_sleeping_enemies.erase(enemy)
+			enemy.set_physics_process(true)
+			enemy.set_process(true)
+		elif not sleeping and distance > ENEMY_SLEEP_RADIUS:
+			_sleeping_enemies[enemy] = true
+			enemy.set_physics_process(false)
+			enemy.set_process(false)
 
 
 ## Создаёт метки чекпоинтов и переносит точку входа на пройденную.
@@ -488,6 +657,9 @@ func _build_tiles() -> void:
 	tile_layer.name = "Tiles"
 	tile_layer.self_modulate.a = 0.0
 	tile_layer.tile_set = InkTileset.build()
+	# Слой нужен только для коллизий: картинку рисуют запечённые полосы.
+	# Скрытие убирает из кадра десятки тысяч прозрачных тайлов.
+	tile_layer.visible = false
 	add_child(tile_layer)
 
 	for solid in data.get("solids", []):
@@ -572,6 +744,9 @@ func erase_platform(index: int, seconds: float = 4.0) -> bool:
 		_erased_cells[cell] = index
 		tile_layer.erase_cell(cell)
 	if _platform_art != null:
+		var sprite: Sprite2D = _platform_art.baked.get(index)
+		if sprite != null:
+			sprite.visible = false
 		_platform_art.queue_redraw()
 	return true
 
@@ -586,6 +761,9 @@ func _restore_platform(index: int) -> void:
 		_erased_cells.erase(cell)
 		_apply_one_way_cell(cell)
 	if _platform_art != null:
+		var sprite: Sprite2D = _platform_art.baked.get(index)
+		if sprite != null:
+			sprite.visible = true
 		_platform_art.queue_redraw()
 
 
@@ -625,6 +803,7 @@ func set_debug_environment(show_enemies: bool, show_platforms: bool, show_backgr
 			_apply_one_way_cell(cell)
 	_background_enabled = show_background
 	_backdrop.visible = show_background
+	_frame.visible = show_background
 	_dynamic.visible = show_background
 	_dynamic.set_process(show_background)
 	_dynamic.queue_redraw()
@@ -675,10 +854,12 @@ func _add_enemy(spec: Dictionary, index: int = 0) -> void:
 	# иначе «зал очищен» сработает раньше, чем появятся малые.
 	if node.has_signal("split"):
 		node.split.connect(_on_enemy_split)
-	if node is Keeper:
+	if is_boss(node):
 		boss = node
 		if node.has_signal("summon"):
 			node.summon.connect(_on_boss_summon)
+	if node is Warden:
+		node.water = water
 	add_child(node)
 	enemies.append(node)
 
@@ -813,6 +994,43 @@ func is_temporary_id(id: String) -> bool:
 	return false
 
 
+## Босс ведёт полосу здоровья в HUD и свою музыку. Общий признак — тип.
+static func is_boss(node: Object) -> bool:
+	return node is Keeper or node is Warden
+
+
+## Линия воды по данным триггера: `water: {zone, to, seconds}`.
+func _move_trigger_water(spec: Dictionary, instant: bool) -> void:
+	var effect: Dictionary = spec.get("water", {})
+	if effect.is_empty():
+		return
+	_move_water(String(effect.get("zone", "")), float(effect.get("to", 0.0)), float(effect.get("seconds", 0.0)), instant)
+
+
+## Триггер ждёт события, если задан `after`: id врага, которого нужно убить.
+func _unlocked(spec: Dictionary) -> bool:
+	var after := String(spec.get("after", ""))
+	return after.is_empty() or killed_ids.has(after)
+
+
+## Убийство открывает флаги (RoomDevices.on_killed) и сливает воду зон с `after`.
+func _apply_kill_effects(placement_id: String, instant := false) -> void:
+	if devices != null:
+		devices.on_killed(placement_id)
+	for zone in data.get("water", []):
+		if String(zone.get("after", "")) == placement_id:
+			_move_water(String(zone.get("id", "")), float(zone.get("to", 0.0)), float(zone.get("seconds", 0.0)), instant)
+
+
+func _move_water(zone_id: String, level_y: float, seconds: float, instant: bool) -> void:
+	if water == null or zone_id.is_empty():
+		return
+	if instant:
+		water.set_surface(zone_id, level_y)
+	else:
+		water.set_target(zone_id, level_y, seconds)
+
+
 func _on_enemy_died(node: Node) -> void:
 	if node is Node2D:
 		EliteMod.on_death(node as Node2D, _player)
@@ -820,8 +1038,10 @@ func _on_enemy_died(node: Node) -> void:
 	if not placement_id.is_empty() and not is_temporary_id(placement_id) \
 		and not killed_ids.has(placement_id):
 		killed_ids.append(placement_id)
+		_apply_kill_effects(placement_id)
 	enemies.erase(node)
-	if node is Keeper:
+	_sleeping_enemies.erase(node)
+	if is_boss(node):
 		for e in enemies.duplicate():
 			if is_instance_valid(e) and String(e.get_meta("placement_id", "")).begins_with("summon_"):
 				enemies.erase(e)

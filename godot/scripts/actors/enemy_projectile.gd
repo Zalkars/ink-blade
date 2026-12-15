@@ -9,6 +9,8 @@ var source: Node2D
 var parry_glint := false
 var _cue_query: PhysicsShapeQueryParameters2D
 const PARRY_CUE := 0.12
+## Projectile half-diagonal 27 + player half-diagonal 27 + margin 32.
+const CUE_REACH := 27.0 + 27.0 + 32.0
 
 func parry_by(player: Player) -> bool:
 	if _done or is_queued_for_deletion() or not parryable or not _can_break():
@@ -23,6 +25,16 @@ func update_parry_glint(motion: Vector2, _radius: float) -> void:
 	parry_glint = false
 	if not parryable or motion.is_zero_approx() or not _can_break():
 		return
+	var players := get_tree().get_nodes_in_group(&"player")
+	if not players.is_empty():
+		var reach := motion.length() * PARRY_CUE + CUE_REACH
+		var near := false
+		for node in players:
+			if (node as Node2D).global_position.distance_to(global_position) <= reach:
+				near = true
+				break
+		if not near:
+			return
 	if _cue_query == null:
 		_cue_query = PhysicsShapeQueryParameters2D.new()
 		_cue_query.shape = (get_child(0) as CollisionShape2D).shape

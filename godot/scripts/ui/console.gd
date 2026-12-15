@@ -8,7 +8,7 @@ signal opened
 signal closed
 
 const FONT_TEXT := preload("res://assets/fonts/PTSerif-Regular.ttf")
-const FONT_BOLD := preload("res://assets/fonts/PTSerif-Bold.ttf")
+
 
 const INK := Color("#17130f")
 const PAPER := Color("#f1e6d0")
@@ -21,7 +21,7 @@ const COMMANDS := {
 	"inspect": "inspect",
 	"warp": "warp [x y]",
 	"checkpoint": "checkpoint [id]",
-	"give": "give [hp [n] | ink [n] | dash | all]",
+	"give": "give [hp [n] | ink [n] | dash | all | shard | vessel | jump | rest]",
 	"set": "set <hp|ink|speed> <число>",
 	"weapon": "weapon <id>",
 	"spawn": "spawn [враг [x y [количество]]]",
@@ -269,15 +269,29 @@ func _cmd_give(args: PackedStringArray, isolate: bool) -> String:
 		return _reply("игрок не в игре")
 	var what := str(args[0]).to_lower() if args.size() > 0 else "hp"
 	if args.size() > 2 or (args.size() == 2 and (what not in ["hp", "ink"] or not _numeric(args[1]) or float(args[1]) < 0)) \
-			or what not in ["hp", "ink", "dash", "all"]:
+			or what not in ["hp", "ink", "dash", "all", "shard", "vessel", "jump", "rest"]:
 		return _reply(COMMANDS.give)
 	_isolate(isolate)
 	match what:
 		"hp":
-			var n := int(clampf(float(args[1]), 0, p.MAX_HP)) if args.size() > 1 else int(p.MAX_HP)
-			p.hp = mini(p.MAX_HP, p.hp + n)
-			p.hp_changed.emit(p.hp, p.MAX_HP)
-			return _reply("здоровье %d из %d" % [p.hp, p.MAX_HP])
+			var n := int(clampf(float(args[1]), 0, p.max_hp)) if args.size() > 1 else int(p.max_hp)
+			p.hp = mini(p.max_hp, p.hp + n)
+			p.hp_changed.emit(p.hp, p.max_hp)
+			return _reply("здоровье %d из %d" % [p.hp, p.max_hp])
+		"shard":
+			PGS.add_shard()
+			p.refresh_capacity(true)
+			return _reply("осколки сердца %d · здоровье %d" % [PGS.shards, p.max_hp])
+		"vessel":
+			PGS.add_vessel()
+			p.refresh_capacity(false)
+			return _reply("сосуды %d · чернила до %.0f" % [PGS.vessels, p.max_ink])
+		"jump":
+			PGS.grant_ability(Player.DOUBLE_JUMP)
+			return _reply("способность: второй штрих")
+		"rest":
+			p.rest()
+			return _reply("заряды лечения %d" % p.heal_charges)
 		"dash":
 			p.dash_cd = 0.0
 			return _reply("рывок готов")
@@ -285,10 +299,11 @@ func _cmd_give(args: PackedStringArray, isolate: bool) -> String:
 			p.ink = clampf(p.ink + (float(args[1]) if args.size() == 2 else p.max_ink), 0.0, p.max_ink)
 			return _reply("чернила %.0f из %.0f" % [p.ink, p.max_ink])
 		"all":
-			p.hp = p.MAX_HP
+			p.hp = p.max_hp
 			p.dash_cd = 0.0
-			p.hp_changed.emit(p.hp, p.MAX_HP)
-			return _reply("здоровье и рывок восстановлены")
+			p.hp_changed.emit(p.hp, p.max_hp)
+			p.rest()
+			return _reply("здоровье, рывок и лечение восстановлены")
 		_:
 			return _reply("give hp [n] | dash | all")
 
@@ -371,8 +386,8 @@ func _cmd_set(args: PackedStringArray, isolate: bool) -> String:
 	_isolate(isolate)
 	match args[0]:
 		"hp":
-			p.hp = int(clampf(value, 1, p.MAX_HP))
-			p.hp_changed.emit(p.hp, p.MAX_HP)
+			p.hp = int(clampf(value, 1, p.max_hp))
+			p.hp_changed.emit(p.hp, p.max_hp)
 			value = p.hp
 		"ink":
 			p.ink = clampf(value, 0.0, p.max_ink)
@@ -401,7 +416,7 @@ func inspect_player() -> String:
 		return "уровень не загружен"
 	return "%s / %s · X %.1f Y %.1f · V %.0f, %.0f · HP %d/%d · чернила %.0f/%.0f · враги %d" % [
 		flow.level_id, flow.checkpoint_id, p.global_position.x, p.global_position.y, p.velocity.x, p.velocity.y,
-		p.hp, p.MAX_HP, p.ink, p.max_ink, flow.level.enemy_count()]
+		p.hp, p.max_hp, p.ink, p.max_ink, flow.level.enemy_count()]
 
 
 func _cmd_kill() -> String:
@@ -494,7 +509,7 @@ func _update_suggestions(text: String) -> void:
 		match command:
 			"cheat": candidates = ["flight", "god", "damage"] if index == 1 else ["on", "off", "toggle"] if index == 2 else []
 			"map": candidates = ["enemies", "particles", "platforms", "background"] if index == 1 else ["on", "off", "toggle"] if index == 2 else []
-			"give": candidates = ["hp", "ink", "dash", "all"] if index == 1 else []
+			"give": candidates = ["hp", "ink", "dash", "all", "shard", "vessel", "jump", "rest"] if index == 1 else []
 			"set": candidates = ["hp", "ink", "speed"] if index == 1 else []
 			"weapon": candidates = PackedStringArray(WDB.ids()) if index == 1 else []
 			"level": candidates = LVL.ids(flow.qa_session) if index == 1 else []

@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "id": "valve_note",
+  "lines": [
+    { "speaker": "dialogue.valve_note.name", "text": "dialogue.valve_note.1" }
+  ]
+}

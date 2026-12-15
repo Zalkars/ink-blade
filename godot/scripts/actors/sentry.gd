@@ -12,12 +12,14 @@ const BOLT_SCENE := preload("res://scenes/actors/ink_bolt.tscn")
 
 const HOVER_AMPLITUDE := 14.0
 const SHOOT_INTERVAL := 1.7
+const BURST_SHOTS := 3
+const BURST_GAP := 0.09
+const BURST_FAN := [0.0, 0.085, -0.085]
 const HURT_TIME := 0.14
 const KNOCKBACK := 220.0
 
 const INK := Color("#17130f")
 const RED := Color("#9c1f24")
-const BONE := Color("#d9cdb8")
 
 var max_hp := 3
 var speed := 120.0
@@ -34,6 +36,10 @@ var anchor := Vector2.ZERO
 
 var hit_t := 0.0
 var shoot_t := 0.6
+var burst_left := 0
+var burst_t := 0.0
+var muzzle_t := 0.0
+var blink_t := 2.4
 var _visual = preload("res://scripts/visuals/sentry_visual.gd").new(null, -20.0, -20.0)
 var _wob := 0.0
 var recoil_t := 0.0
@@ -80,10 +86,15 @@ func _physics_process(delta: float) -> void:
 		return
 	_wob += delta
 	recoil_t = maxf(0.0, recoil_t - delta)
+	muzzle_t = maxf(0.0, muzzle_t - delta)
 	hit_t = maxf(0.0, hit_t - delta)
 	marked_t = maxf(0.0, marked_t - delta)
+	blink_t -= delta
+	if blink_t < -0.12:
+		blink_t = randf_range(2.2, 5.0)
 	if stun_t > 0.0:
 		stun_t = maxf(0.0, stun_t - delta)
+		burst_left = 0
 		queue_redraw()
 		return
 
@@ -92,10 +103,20 @@ func _physics_process(delta: float) -> void:
 		and target.global_position.distance_to(global_position) < chase_range
 	if in_range:
 		desired.x = target.global_position.x
-		shoot_t -= delta
-		if shoot_t <= 0.0:
-			shoot_t = SHOOT_INTERVAL
-			_shoot()
+		if burst_left > 0:
+			# Fired as a short three-bolt volley, per the combat design, instead
+			# of one lonely bolt every 1.7 s.
+			burst_t -= delta
+			if burst_t <= 0.0:
+				_shoot()
+				burst_left -= 1
+				burst_t = BURST_GAP
+		else:
+			shoot_t -= delta
+			if shoot_t <= 0.0:
+				shoot_t = SHOOT_INTERVAL
+				burst_left = BURST_SHOTS
+				burst_t = 0.0
 
 	global_position = global_position.move_toward(desired, speed * delta)
 	queue_redraw()
@@ -104,12 +125,19 @@ func _physics_process(delta: float) -> void:
 func _shoot() -> void:
 	if target == null or not is_instance_valid(target):
 		return
+	var index := clampi(BURST_SHOTS - burst_left, 0, BURST_FAN.size() - 1)
 	var bolt := BOLT_SCENE.instantiate()
-	bolt.global_position = global_position
 	var dir := (target.global_position - global_position).normalized()
+	dir = dir.rotated(float(BURST_FAN[index]))
 	shot_dir = dir
+	bolt.global_position = global_position + dir * 3.0 + dir.orthogonal() * (float(index) - 1.0) * 3.0
 	recoil_t = 0.22
+	muzzle_t = 0.12
 	CombatFx.burst(self, global_position + dir * 22, dir, RED, 12)
+	InkFx.sparks(global_position.x + dir.x * 22.0, global_position.y + dir.y * 22.0,
+		dir.angle(), 4, InkR.RED_BRIGHT)
+	InkFx.ring(global_position.x + dir.x * 20.0, global_position.y + dir.y * 20.0,
+		3.0, 18.0, InkR.RED, 0.18, 2.6)
 	bolt.velocity = dir * InkBolt.SPEED
 	bolt.damage = bolt_damage
 	bolt.source = self
@@ -118,6 +146,7 @@ func _shoot() -> void:
 
 func on_parried(duration: float) -> void:
 	stun_t = duration
+	burst_left = 0
 	queue_redraw()
 
 
@@ -159,15 +188,19 @@ func _draw() -> void:
 	InkR.init_static()
 	InkR.set_canvas(self)
 	InkR.begin_frame(_wob)
-	if is_instance_valid(target):
+	var can_aim := is_instance_valid(target) and not target.dead
+	if can_aim:
 		_visual.look_pos = to_local(target.global_position)
 	_visual.t = _wob
 	_visual.hurt_t = hit_t
 	_visual.hp = hp
 	_visual.max_hp = max_hp
 	_visual.pip_t = 0.7
-	_visual.charging = shoot_t < 0.55 and is_instance_valid(target)
+	_visual.charging = can_aim and burst_left == 0 and shoot_t < 0.55
 	_visual.charge = clampf(0.55 - shoot_t, 0.0, 0.55)
+	_visual.blink = blink_t < 0.0
+	_visual.muzzle = muzzle_t / 0.12
+	_visual.shot_dir = shot_dir
 	InkR.save()
 	InkR.t_translate(-shot_dir.x * recoil_t * 30, -shot_dir.y * recoil_t * 30)
 	InkR.t_scale(1.0 + recoil_t * 0.4, 1.0 - recoil_t * 0.3)

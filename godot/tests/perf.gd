@@ -4,8 +4,8 @@ extends Node
 ## и меряет реальные кадры, пока босс бьёт волнами и каплями.
 ## Запуск в окне, не headless:
 ##   Godot --path godot res://tests/perf.tscn
-## Добавьте -- --stress-fx для сравнения предельной производительности с частицами.
-## --pace-60 проверяет реальное ограничение в 60 FPS на той же нагрузке.
+## Цель — стабильные 120 FPS. Добавьте -- --stress-fx для предельной
+## производительности с частицами, --pace-60 — для проверки ограничения 60 FPS.
 ## Стресс-тест измеряет также 1-й перцентиль, чтобы среднее не скрывало просадки.
 
 const WARMUP := 90
@@ -26,9 +26,11 @@ func _ready() -> void:
 	await get_tree().physics_frame
 	var stress := "--stress-fx" in OS.get_cmdline_user_args()
 	var paced := "--pace-60" in OS.get_cmdline_user_args()
-	if stress:
-		Engine.max_fps = 60 if paced else 0
+	var target := 60.0 if paced else 120.0
+	Engine.max_fps = 60 if paced else (0 if stress else int(target))
+	if DisplayServer.get_name() != "headless":
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	if stress:
 		seed(30445)
 
 	# Кисть в руки и к арене: так в кадре есть волны, капли и HUD босса.
@@ -99,12 +101,13 @@ func _ready() -> void:
 	var boss_note := "none"
 	if flow.level.boss != null and is_instance_valid(flow.level.boss):
 		boss_note = "engaged" if flow.level.boss.engaged else "dormant"
-	print("PERF: avg=%.1f min=%.1f p5=%.1f p1=%.1f slowest_60_frames=%.1f frames=%d over_20ms=%d particles=%d stress_ticks_per_s=%.1f boss=%s max_fx=%d draws=%d mem_mb=%.1f" % [
-		avg, worst, p5, p1, slowest_60_frames, frame_count, late_frames, peak_particles, tick_rate, boss_note, max_fx, max_draws,
+	print("PERF: target=%.0f avg=%.1f min=%.1f p5=%.1f p1=%.1f slowest_60_frames=%.1f frames=%d over_20ms=%d particles=%d stress_ticks_per_s=%.1f boss=%s max_fx=%d draws=%d mem_mb=%.1f" % [
+		target, avg, worst, p5, p1, slowest_60_frames, frame_count, late_frames, peak_particles, tick_rate, boss_note, max_fx, max_draws,
 		max_mem / (1024.0 * 1024.0)])
-	var ok := avg >= 58.0 and p5 >= 55.0
+	# Стабильность важнее среднего: требуем 90% кадров не ниже цели.
+	var ok := avg >= target * 0.96 and p5 >= target * 0.90 and p1 >= target * 0.72
 	if stress:
-		ok = ok and peak_particles >= 500 and tick_rate >= 118.0 and (p1 >= 57.0 if paced else p1 >= 60.0)
+		ok = ok and peak_particles >= 500 and tick_rate >= 118.0 and p1 >= target * 0.75
 	_stress_flow = null
 	flow.queue_free()
 	await get_tree().process_frame

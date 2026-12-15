@@ -1,0 +1,15 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/actors/warden.gd" id="1_warden"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_warden"]
+size = Vector2(64, 112)
+
+[node name="Warden" type="CharacterBody2D"]
+collision_layer = 4
+collision_mask = 9
+script = ExtResource("1_warden")
+
+[node name="Body" type="CollisionShape2D" parent="."]
+position = Vector2(0, -56)
+shape = SubResource("RectangleShape2D_warden")

@@ -73,6 +73,7 @@ const PAD_BUTTON_JOY := [0, 1, 2, 3, 9, 10, -1, -2, 4, 6, 7, 8, 11, 12, 13, 14]
 # -1 = левый триггер (ось 4), -2 = правый триггер (ось 5)
 
 const DEADZONE := 0.32
+const NO_BINDINGS: Array = []
 
 var _mouse_buttons := {}
 var _event_keys := {}
@@ -132,7 +133,6 @@ var _touch_edges := {}
 var stick_on := false
 var stick_x := 0.0
 var stick_y := 0.0
-var _hold_t := {}
 
 
 func _ready() -> void:
@@ -521,11 +521,11 @@ func _key_down(code: int) -> bool:
 
 func _key_axis(neg: String, pos: String) -> float:
 	var v := 0.0
-	for k in keyboard.get(pos, []):
+	for k in keyboard.get(pos, NO_BINDINGS):
 		if _key_down(int(k)):
 			v += 1.0
 			break
-	for k in keyboard.get(neg, []):
+	for k in keyboard.get(neg, NO_BINDINGS):
 		if _key_down(int(k)):
 			v -= 1.0
 			break
@@ -594,13 +594,13 @@ func update(dt: float) -> void:
 
 	for a in ACTIONS:
 		var d: bool = false
-		var keys: Array = keyboard.get(a, [])
+		var keys: Array = keyboard.get(a, NO_BINDINGS)
 		for k in keys:
 			if _key_down(int(k)):
 				d = true
 				break
 		if not d:
-			for bi in pad_map.get(a, []):
+			for bi in pad_map.get(a, NO_BINDINGS):
 				if pad_buttons[int(bi)]:
 					d = true
 					break
@@ -698,7 +698,6 @@ func clear_touch() -> void:
 	touch_down.clear()
 	_touch_refs.clear()
 	_touch_edges.clear()
-	_hold_t.clear()
 	dash_hint = 0.0
 	_pending_dash_hint = 0.0
 	stick_end()

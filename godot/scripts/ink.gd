@@ -29,7 +29,6 @@ const F_TITLE := 0
 const F_DISPLAY := 1
 const F_BODY := 2
 const F_BOLD := 3
-const F_ITALIC := 4
 const F_HAND := 5
 
 # Шрифты. Свободные аналоги Georgia / Palatino Linotype / Segoe Script (лицензия OFL).
@@ -38,7 +37,6 @@ const FONT_TITLE := preload("res://assets/fonts/Underdog-Regular.ttf")
 const FONT_DISPLAY := preload("res://assets/fonts/PTSerif-Bold.ttf")
 const FONT_BODY := preload("res://assets/fonts/PTSerif-Regular.ttf")
 const FONT_BOLD := preload("res://assets/fonts/PTSerif-Bold.ttf")
-const FONT_ITALIC := preload("res://assets/fonts/PTSerif-Italic.ttf")
 const FONT_HAND := preload("res://assets/fonts/MarckScript-Regular.ttf")
 
 # InkAlign
@@ -71,6 +69,17 @@ static var tex_paper: ImageTexture = null     # запекается позже 
 static var tex_stage: ImageTexture = null     # запечённый статичный зал
 static var tex_title: ImageTexture = null     # запечённый титульный экран
 
+# ---------- батчинг сглаженных штрихов ----------
+# Godot рисует каждую antialiased-полилинию тремя draw call (ядро + две
+# кромки). Собираем их в одну triangle array на пачку: тот же вид, один вызов.
+static var stroke_batching_enabled := true
+static var _stroke_on := false
+static var _stroke_pts := PackedVector2Array()
+static var _stroke_cols := PackedColorArray()
+static var _stroke_idx := PackedInt32Array()
+const STROKE_FEATHER := 0.9
+
+
 const TAU := 6.283185307179586
 
 # ---------- инициализация ----------
@@ -83,7 +92,6 @@ static func init_static() -> void:
 		F_DISPLAY: FONT_DISPLAY,
 		F_BODY: FONT_BODY,
 		F_BOLD: FONT_BOLD,
-		F_ITALIC: FONT_ITALIC,
 		F_HAND: FONT_HAND,
 	}
 	_make_tex_hatch()
@@ -102,19 +110,107 @@ static func begin_frame(real_time: float) -> void:
 static func ca(c: Color, a: float) -> Color:
 	return Color(c.r, c.g, c.b, c.a * a)
 
+static func stroke_batch_begin() -> void:
+	if not stroke_batching_enabled:
+		return
+	flush_strokes()
+	_stroke_on = true
+
+static func stroke_batch_end() -> void:
+	_stroke_on = false
+	flush_strokes()
+
+static func flush_strokes() -> void:
+	if _stroke_pts.is_empty():
+		return
+	if _cv != null:
+		RenderingServer.canvas_item_add_triangle_array(
+			_cv.get_canvas_item(), _stroke_idx, _stroke_pts, _stroke_cols)
+	_stroke_pts = PackedVector2Array()
+	_stroke_cols = PackedColorArray()
+	_stroke_idx = PackedInt32Array()
+
+static func _add_quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2,
+		ca_: Color, cb: Color, cc: Color, cd: Color) -> void:
+	var base := _stroke_pts.size()
+	_stroke_pts.append(a)
+	_stroke_pts.append(b)
+	_stroke_pts.append(c)
+	_stroke_pts.append(d)
+	_stroke_cols.append(ca_)
+	_stroke_cols.append(cb)
+	_stroke_cols.append(cc)
+	_stroke_cols.append(cd)
+	_stroke_idx.append(base)
+	_stroke_idx.append(base + 1)
+	_stroke_idx.append(base + 2)
+	_stroke_idx.append(base)
+	_stroke_idx.append(base + 2)
+	_stroke_idx.append(base + 3)
+
+# Строит сглаженную ленту по точкам и складывает её в общий буфер.
+static func _emit_stroke(pl: PackedVector2Array, col: Color, width: float) -> void:
+	var n := pl.size()
+	if n < 2 or width <= 0.0:
+		return
+	var hw := width * 0.5
+	var feather := maxf(0.55, STROKE_FEATHER)
+	var left := PackedVector2Array()
+	var right := PackedVector2Array()
+	var left_f := PackedVector2Array()
+	var right_f := PackedVector2Array()
+	left.resize(n)
+	right.resize(n)
+	left_f.resize(n)
+	right_f.resize(n)
+	for i in n:
+		var prev := pl[maxi(0, i - 1)]
+		var next := pl[mini(n - 1, i + 1)]
+		var dir := next - prev
+		if dir.length_squared() < 0.000001:
+			dir = Vector2.RIGHT
+		dir = dir.normalized()
+		var nrm := Vector2(-dir.y, dir.x)
+		var miter := 1.0
+		if i > 0 and i < n - 1:
+			var seg := (pl[i + 1] - pl[i]).normalized()
+			var seg_n := Vector2(-seg.y, seg.x)
+			miter = clampf(1.0 / maxf(0.35, absf(nrm.dot(seg_n))), 1.0, 2.6)
+		left[i] = pl[i] + nrm * hw * miter
+		right[i] = pl[i] - nrm * hw * miter
+		left_f[i] = pl[i] + nrm * (hw + feather) * miter
+		right_f[i] = pl[i] - nrm * (hw + feather) * miter
+	var clear := Color(col.r, col.g, col.b, 0.0)
+	for i in n - 1:
+		_add_quad(left[i], right[i], right[i + 1], left[i + 1], col, col, col, col)
+		_add_quad(left_f[i], left[i], left[i + 1], left_f[i + 1], clear, col, col, clear)
+		_add_quad(right[i], right_f[i], right_f[i + 1], right[i + 1], col, clear, clear, col)
+
+
 static func rgba(r: int, g: int, b: int, a: int) -> Color:
 	return Color(float(r) / 255.0, float(g) / 255.0, float(b) / 255.0, float(a) / 255.0)
 
 # ---------- текстуры ----------
+static func _put_rgba8(bytes: PackedByteArray, ofs: int, c: Color) -> void:
+	bytes[ofs] = int(clampf(c.r * 255.0, 0.0, 255.0))
+	bytes[ofs + 1] = int(clampf(c.g * 255.0, 0.0, 255.0))
+	bytes[ofs + 2] = int(clampf(c.b * 255.0, 0.0, 255.0))
+	bytes[ofs + 3] = int(clampf(c.a * 255.0, 0.0, 255.0))
+
+static func _tex_from_bytes(w: int, h: int, bytes: PackedByteArray) -> ImageTexture:
+	return ImageTexture.create_from_image(Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, bytes))
+
 static func _make_tex_hatch() -> void:
-	var img := Image.create(64, 1, false, Image.FORMAT_RGBA8)
+	var bytes := PackedByteArray()
+	bytes.resize(64 * 4)
 	for x in range(64):
 		var a := clampf(1.0 - absf(float(x) - 4.0) / 4.0, 0.0, 1.0)
-		img.set_pixel(x, 0, Color(1, 1, 1, a))
-	tex_hatch = ImageTexture.create_from_image(img)
+		_put_rgba8(bytes, x * 4, Color(1, 1, 1, a))
+	tex_hatch = _tex_from_bytes(64, 1, bytes)
 
 static func _radial_img(size: int, at_center: bool) -> ImageTexture:
-	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var bytes := PackedByteArray()
+	bytes.resize(size * size * 4)
 	var c := size * 0.5
 	for y in range(size):
 		for x in range(size):
@@ -122,8 +218,8 @@ static func _radial_img(size: int, at_center: bool) -> ImageTexture:
 			var a := clampf(d, 0.0, 1.0)
 			if at_center:
 				a = clampf(1.0 - d, 0.0, 1.0)
-			img.set_pixel(x, y, Color(1, 1, 1, a))
-	return ImageTexture.create_from_image(img)
+			_put_rgba8(bytes, (y * size + x) * 4, Color(1, 1, 1, a))
+	return _tex_from_bytes(size, size, bytes)
 
 static func _make_tex_radials() -> void:
 	tex_radial_edge = _radial_img(128, false)   # 0 в центре -> 1 на краю
@@ -132,7 +228,8 @@ static func _make_tex_radials() -> void:
 static func _vgrad_tex(colors: Array) -> ImageTexture:
 	# colors: массив [Color...] сверху вниз
 	var h := 256
-	var img := Image.create(1, h, false, Image.FORMAT_RGBA8)
+	var bytes := PackedByteArray()
+	bytes.resize(h * 4)
 	var n := colors.size() - 1
 	for y in range(h):
 		var t := float(y) / float(h - 1) * float(n)
@@ -140,8 +237,8 @@ static func _vgrad_tex(colors: Array) -> ImageTexture:
 		var f := t - float(i)
 		var c0: Color = colors[i]
 		var c1: Color = colors[i + 1]
-		img.set_pixel(0, y, Color(lerpf(c0.r, c1.r, f), lerpf(c0.g, c1.g, f), lerpf(c0.b, c1.b, f), lerpf(c0.a, c1.a, f)))
-	return ImageTexture.create_from_image(img)
+		_put_rgba8(bytes, y * 4, Color(lerpf(c0.r, c1.r, f), lerpf(c0.g, c1.g, f), lerpf(c0.b, c1.b, f), lerpf(c0.a, c1.a, f)))
+	return _tex_from_bytes(1, h, bytes)
 
 static func _make_tex_vgrads() -> void:
 	tex_vgrad = _vgrad_tex([
@@ -154,7 +251,8 @@ static func _make_tex_vgrads() -> void:
 static func _make_tex_vignette() -> void:
 	var w := 256
 	var h := 144
-	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var bytes := PackedByteArray()
+	bytes.resize(w * h * 4)
 	var cc := Vector2(w * 0.5, h * 0.5)
 	var rad: float = maxf(w, h) * 0.78
 	for y in range(h):
@@ -165,8 +263,8 @@ static func _make_tex_vignette() -> void:
 				a = lerpf(0.0, 18.0 / 255.0, d / 0.7)
 			else:
 				a = lerpf(18.0 / 255.0, 97.0 / 255.0, (d - 0.7) / 0.3)
-			img.set_pixel(x, y, Color(20.0 / 255.0, 14.0 / 255.0, 8.0 / 255.0, clampf(a, 0.0, 1.0)))
-	tex_vignette = ImageTexture.create_from_image(img)
+			_put_rgba8(bytes, (y * w + x) * 4, Color(20.0 / 255.0, 14.0 / 255.0, 8.0 / 255.0, clampf(a, 0.0, 1.0)))
+	tex_vignette = _tex_from_bytes(w, h, bytes)
 
 # ---------- случайность с boil ----------
 static func srand(n: int) -> void:
@@ -187,6 +285,7 @@ static func rndf(a := 0.0, b := 1.0) -> float:
 
 # ---------- канва / трансформации ----------
 static func set_canvas(cv: CanvasItem) -> void:
+	flush_strokes()
 	_cv = cv
 	_alpha = 1.0
 	_alpha_stack.clear()
@@ -199,10 +298,12 @@ static func _apply() -> void:
 		_cv.draw_set_transform_matrix(_tx)
 
 static func save() -> void:
+	flush_strokes()
 	_alpha_stack.append(_alpha)
 	_tx_stack.append(_tx)
 
 static func restore() -> void:
+	flush_strokes()
 	if _tx_stack.is_empty():
 		return
 	_tx = _tx_stack.pop_back()
@@ -211,22 +312,27 @@ static func restore() -> void:
 	_apply()
 
 static func t_translate(x: float, y: float) -> void:
+	flush_strokes()
 	_tx = _tx.translated_local(Vector2(x, y))
 	_apply()
 
 static func t_scale(sx: float, sy: float) -> void:
+	flush_strokes()
 	_tx = _tx.scaled_local(Vector2(sx, sy))
 	_apply()
 
 static func t_rotate_deg(deg: float) -> void:
+	flush_strokes()
 	_tx = _tx.rotated_local(deg * PI / 180.0)
 	_apply()
 
 # ручное управление глобальной альфой заливок (Ink.Alpha в оригинале)
 static func alpha_push(a: float) -> void:
+	flush_strokes()
 	_alpha = a
 
 static func alpha_pop() -> void:
+	flush_strokes()
 	_alpha = _alpha_stack.back() if _alpha_stack.size() > 0 else 1.0
 
 # ---------- фигуры ----------
@@ -306,11 +412,15 @@ static func poly(pts: Array, width := 2.0, color2 = null, a := 1.0, jitter := 1.
 			pcol = ca(col, a * 0.4)
 			pw = width * 0.65
 		if dash != null and dash.size() == 2:
+			flush_strokes()
 			_dashed(d, pcol, pw, dash)
 			continue
 		var pl := PackedVector2Array(d)
 		if closed:
 			pl.append(d[0])
+		if _stroke_on and dash == null and stroke_roughness > 0.0:
+			_emit_stroke(pl, pcol, pw)
+			continue
 		if stroke_roughness <= 0.0:
 			# The title portrait is enlarged. Transform the points first so the
 			# antialias fringe stays one canvas pixel instead of growing with it.
@@ -328,6 +438,7 @@ static func line(x1: float, y1: float, x2: float, y2: float, width := 2.0, color
 static func fill_poly(pts: Array, color2: Color, a := 1.0, jitter := 0.9, outline := false, outline_color = null, outline_width := 2.0, passes := 1) -> void:
 	if _cv == null or pts.size() < 3:
 		return
+	flush_strokes()
 	var d: Array = pts if jitter * stroke_roughness <= 0.0 else _wobble(pts, jitter * stroke_roughness, true)
 	if d.size() < 3:
 		return
@@ -430,6 +541,7 @@ static func taper_arc(cx: float, cy: float, r: float, a0: float, a1: float, w0: 
 static func ellipse_shadow(x: float, y: float, rx: float, ry: float, a0 := 0.25) -> void:
 	if _cv == null:
 		return
+	flush_strokes()
 	for i in range(3, 0, -1):
 		var k := 0.7 + i * 0.12
 		var a := a0 * (0.25 + 0.15 * i)
@@ -443,6 +555,7 @@ static func ellipse_shadow(x: float, y: float, rx: float, ry: float, a0 := 0.25)
 static func hatch(pts: Array, gap := 8.0, a := 0.25, color2 = null, width := 1.0, cross := false) -> void:
 	if _cv == null or pts.size() < 3 or tex_hatch == null:
 		return
+	flush_strokes()
 	var col: Color = color2 if color2 != null else INK
 	var per := 2.0 * maxf(4.0, gap)
 	var pva := PackedVector2Array(pts)
@@ -499,6 +612,7 @@ static func text(s: String, x: float, y: float, size := 22.0, font_kind := F_BOD
 static func _draw_str(f: Font, s: String, x: float, y: float, px: int, col: Color, spacing: float) -> void:
 	if _cv == null:
 		return
+	flush_strokes()
 	if spacing == 0.0:
 		_cv.draw_string(f, Vector2(x, y), s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
 		return
@@ -511,11 +625,13 @@ static func _draw_str(f: Font, s: String, x: float, y: float, px: int, col: Colo
 static func fill_rect_color(x: float, y: float, w: float, h: float, col: Color, a := 1.0) -> void:
 	if _cv == null:
 		return
+	flush_strokes()
 	_cv.draw_rect(Rect2(x, y, w, h), ca(col, _alpha * a), true)
 
 static func fill_circle_color(x: float, y: float, r: float, col: Color, a := 1.0) -> void:
 	if _cv == null:
 		return
+	flush_strokes()
 	var circle := Transform2D(Vector2(r, 0.0), Vector2(0.0, r), Vector2(x, y))
 	_cv.draw_set_transform_matrix(_tx * circle)
 	RenderingServer.canvas_item_add_triangle_array(
@@ -525,6 +641,29 @@ static func fill_circle_color(x: float, y: float, r: float, col: Color, a := 1.0
 
 static var _disc_points := _unit_disc()
 static var _disc_indices := Geometry2D.triangulate_polygon(_disc_points)
+
+static func fill_fans(unit: PackedVector2Array, unit_idx: PackedInt32Array, xforms: Array, col: Color, alphas: Array) -> void:
+	if _cv == null or xforms.is_empty():
+		return
+	flush_strokes()
+	var pts := PackedVector2Array()
+	var cols := PackedColorArray()
+	var idx := PackedInt32Array()
+	for k in xforms.size():
+		var xf: Transform2D = _tx * xforms[k]
+		var base := pts.size()
+		var c := ca(col, _alpha * alphas[k])
+		for p in unit:
+			pts.append(xf * p)
+			cols.append(c)
+		for i in unit_idx:
+			idx.append(base + i)
+	_cv.draw_set_transform_matrix(Transform2D())
+	RenderingServer.canvas_item_add_triangle_array(_cv.get_canvas_item(), idx, pts, cols)
+	_apply()
+
+static func fill_discs(xforms: Array, col: Color, alphas: Array) -> void:
+	fill_fans(_disc_points, _disc_indices, xforms, col, alphas)
 
 static func _unit_disc() -> PackedVector2Array:
 	var points := PackedVector2Array()
@@ -536,6 +675,7 @@ static func _unit_disc() -> PackedVector2Array:
 static func radial_glow(cx: float, cy: float, r: float, col: Color, a: float, x: float, y: float, w: float, h: float) -> void:
 	if _cv == null or tex_radial_center == null:
 		return
+	flush_strokes()
 	var tint := ca(col, _alpha * a)
 	_cv.draw_texture_rect(tex_radial_center, Rect2(x, y, w, h), false, tint)
 

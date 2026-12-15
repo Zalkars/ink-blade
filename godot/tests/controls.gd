@@ -81,7 +81,18 @@ func _ready() -> void:
 		flow.load_preferences()
 		check(flow.frame_rate == 120, "frame rate survives preferences reload")
 		settings._reset_page()
-		check(Engine.max_fps == 60, "reset selects the 60 Hz frame limit")
+		check(Engine.max_fps == 120, "reset selects the 120 Hz frame limit")
+		# Старые конфиги писали 60 как значение по умолчанию, без метки выбора.
+		var legacy := ConfigFile.new()
+		legacy.load(flow.SETTINGS_FILE)
+		legacy.set_value("display", "frame_rate", 60)
+		legacy.erase_section_key("display", "frame_rate_explicit")
+		legacy.save(flow.SETTINGS_FILE)
+		flow.load_preferences()
+		check(flow.frame_rate == 120, "old 60 Hz default migrates to 120")
+		flow.frame_rate = 120
+		flow.frame_rate_explicit = false
+		flow.save_preferences()
 		break
 	settings.pages.current_tab = 0
 	settings._capture("attack", false)

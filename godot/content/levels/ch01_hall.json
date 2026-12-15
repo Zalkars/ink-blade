@@ -21,7 +21,9 @@
     {"id": "cp_04", "x": 11392, "y": 576}
   ],
   "triggers": [
-    {"id": "archivist", "x": 3264, "y": 576, "dialogue": "archivist", "npc": "scribe"}
+    {"id": "archivist", "x": 3264, "y": 576, "dialogue": "archivist", "npc": "scribe"},
+    {"id": "gallery_whisper", "x": 8640, "y": 448, "dialogue": "gallery_whisper"},
+    {"id": "keeper_gate", "x": 11520, "y": 576, "dialogue": "keeper_gate"}
   ],
   "solids": [
     {"x": 0, "y": 576, "w": 640, "h": 160},
@@ -45,6 +47,7 @@
     {"x": 7968, "y": 544, "w": 544, "h": 192},
     {"x": 8512, "y": 448, "w": 320, "h": 288},
     {"x": 8832, "y": 352, "w": 384, "h": 384},
+    {"x": 8896, "y": 144, "w": 160, "h": 32},
     {"x": 9216, "y": 448, "w": 384, "h": 288},
     {"x": 9600, "y": 544, "w": 416, "h": 192},
     {"x": 10016, "y": 480, "w": 448, "h": 256},
@@ -77,7 +80,7 @@
     {"id": "e2", "def_id": "enemy.grunt", "x": 864, "y": 480},
     {"id": "e3", "def_id": "enemy.grunt", "x": 1184, "y": 576},
     {"id": "e4", "def_id": "enemy.grunt", "x": 1504, "y": 576},
-    {"id": "e5", "def_id": "enemy.grunt", "x": 1792, "y": 512},
+    {"id": "e5", "def_id": "enemy.blotter", "x": 1792, "y": 512},
     {"id": "e6", "def_id": "enemy.grunt", "x": 2144, "y": 416},
     {"id": "e7", "def_id": "enemy.grunt", "x": 2432, "y": 512},
     {"id": "e8", "def_id": "enemy.grunt", "x": 2752, "y": 576},
@@ -97,11 +100,21 @@
     {"id": "e22", "def_id": "enemy.golem", "x": 8800, "y": 448},
     {"id": "e23", "def_id": "enemy.sentry", "x": 9024, "y": 352},
     {"id": "e24", "def_id": "enemy.blotter", "x": 9760, "y": 544},
-    {"id": "e25", "def_id": "enemy.grunt", "x": 10240, "y": 480},
+    {"id": "e25", "def_id": "enemy.blotter", "x": 10240, "y": 480},
     {"id": "e26", "def_id": "enemy.elite_armored", "x": 10720, "y": 384},
     {"id": "e27", "def_id": "enemy.blot", "x": 11008, "y": 480},
     {"id": "e28", "def_id": "enemy.grunt", "x": 11840, "y": 576},
     {"id": "e29", "def_id": "enemy.grunt", "x": 12672, "y": 576},
     {"id": "e30", "def_id": "boss.keeper", "x": 13504, "y": 576}
+  ],
+  "props": [
+    {"id": "name_citizen", "def_id": "prop.name.citizen", "x": 448, "y": 480},
+    {"id": "hs_threshold", "def_id": "prop.heart_shard", "x": 2480, "y": 416},
+    {"id": "name_archivist", "def_id": "prop.name.archivist", "x": 3232, "y": 384},
+    {"id": "dj_archive", "def_id": "prop.ability.double_jump", "x": 5728, "y": 384},
+    {"id": "mark_red_note", "def_id": "prop.mark.red_note", "x": 8976, "y": 144},
+    {"id": "vessel_gallery", "def_id": "prop.ink_vessel", "x": 9600, "y": 352},
+    {"id": "hs_gallery", "def_id": "prop.heart_shard", "x": 10560, "y": 384},
+    {"id": "name_keeper", "def_id": "prop.name.keeper", "x": 11648, "y": 480}
   ]
 }

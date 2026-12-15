@@ -13,7 +13,16 @@ const SOLID_TOP := 1
 const ONE_WAY := 2
 
 
+static var _shared: TileSet
+
+
 static func build() -> TileSet:
+	if _shared == null:
+		_shared = _create()
+	return _shared
+
+
+static func _create() -> TileSet:
 	var set := TileSet.new()
 	set.tile_size = Vector2i(SIZE, SIZE)
 	set.add_physics_layer()

@@ -9,8 +9,14 @@ extends CharacterBody2D
 signal hp_changed(hp: int, max_hp: int)
 signal died
 signal weapon_changed(name: String)
+## Игрок удерживает лечение, но заряды на этом привале закончились.
+signal heal_denied
+signal heal_charges_changed(charges: int)
 
+## Базовое здоровье. Фактический предел живёт в max_hp: его поднимают
+## осколки сердец из постоянной прогрессии.
 const MAX_HP := 5
+const DOUBLE_JUMP := &"ability.double_jump"
 
 const RUN_SPEED := 300.0
 const ACC_GROUND := 3300.0
@@ -21,6 +27,8 @@ const DEC_AIR := 1050.0
 const GRAVITY := 1900.0
 const MAX_FALL := 950.0
 const JUMP_VELOCITY := 735.0
+## Второй прыжок чуть слабее первого: из апекса даёт +125 px, итого ~265 px.
+const AIR_JUMP_VELOCITY := 690.0
 const COYOTE_TIME := 0.10
 const JUMP_BUFFER := 0.13
 
@@ -44,6 +52,12 @@ const ATTACK_REACH := Vector2(52, 44)
 const HURT_INVULN := 0.9
 const HURT_KNOCKBACK := Vector2(320.0, -260.0)
 
+## Вода: в ней тело медленнее, прыжок ниже, раз в 1,2 с теряется сердце (но не последнее).
+const WATER_SPEED := 0.8
+const WATER_JUMP := 0.85
+const WATER_TICK := 1.2
+const WATER_TINT := Color("#6f9fa3")
+
 const INK := Color("#17130f")
 const RED := Color("#9c1f24")
 const BONE := Color("#d9cdb8")
@@ -63,6 +77,9 @@ const BLADE_ATTACKS := [
 ]
 
 var hp := MAX_HP
+var max_hp := MAX_HP
+## Сколько раз можно лечиться до следующего привала (чекпоинт, новая комната).
+var heal_charges := 1
 var facing := 1
 var dead := false
 
@@ -72,6 +89,7 @@ var dash_dir := 1.0
 var air_dash := true
 
 var coyote := 0.0
+var air_jump_ready := false
 var jump_buf := 0.0
 var attack_buf := 0.0
 var dash_buf := 0.0
@@ -86,6 +104,7 @@ var attack_cd := 0.0
 var attack_windup := 0.0
 var attack_total := ATTACK_TIME
 var _struck := false
+var _water_t := WATER_TICK
 const HEAL_TIME := 0.8
 const HEAL_COST := 50.0
 const INK_HIT := 7.0
@@ -125,21 +144,53 @@ var _visual = preload("res://scripts/visuals/player_visual.gd").new(null, -14.0,
 var _visual_pos := Vector2.INF
 var _wob := 0.0
 var _spawn := Vector2.ZERO
+var _weapon_id_source: WeaponDef
+var _weapon_id_text := ""
 var _debug_flying := false
 
 
 func _ready() -> void:
+	add_to_group(&"player")
 	_spawn = global_position
 	collision_mask = GROUND_MASK
+	var full := hp >= max_hp
+	max_hp = PGS.max_hp()
+	if full:
+		hp = max_hp
+	hp = clampi(hp, 0, max_hp)
 	max_ink = float(PGS.max_ink())
+	heal_charges = Difficulty.heal_charges
 	parry_window = Difficulty.parry_window
 	ink = clampf(ink, 0.0, max_ink)
 	# На старте открыт только клинок: кисть выдаёт Переписчик.
 	var all := WDB.all()
 	if not all.is_empty():
 		unlock_weapon(String(all[0].id), false)
-	hp_changed.emit(hp, MAX_HP)
+	hp_changed.emit(hp, max_hp)
 	spawn_effect()
+
+
+## Подхватывает пределы из постоянной прогрессии после находки осколка или
+## сосуда. Новое сердце сразу заполняется: награда должна ощущаться.
+func refresh_capacity(refill := true) -> void:
+	var old_hp := max_hp
+	max_hp = PGS.max_hp()
+	max_ink = float(PGS.max_ink())
+	if refill and max_hp > old_hp:
+		hp = max_hp
+	hp = clampi(hp, 0 if dead else 1, max_hp)
+	ink = clampf(ink, 0.0, max_ink)
+	hp_changed.emit(hp, max_hp)
+
+
+## Привал: чекпоинт или новая комната возвращают заряды лечения.
+func rest() -> void:
+	heal_charges = Difficulty.heal_charges
+	heal_charges_changed.emit(heal_charges)
+
+
+func can_start_heal() -> bool:
+	return hp < max_hp and ink >= HEAL_COST and heal_charges > 0
 
 
 func _flow() -> Node:
@@ -313,6 +364,7 @@ func _physics_process(delta: float) -> void:
 		_debug_flying = false
 		velocity = Vector2.ZERO
 
+	_tick_water(delta)
 	coyote = maxf(0.0, coyote - delta)
 	jump_buf = maxf(0.0, jump_buf - delta)
 	dash_buf = maxf(0.0, dash_buf - delta)
@@ -320,6 +372,7 @@ func _physics_process(delta: float) -> void:
 	if is_on_floor():
 		coyote = COYOTE_TIME
 		air_dash = true
+		air_jump_ready = true
 
 	if CTL.pressed("jump"):
 		if not (CTL.axis_y() > 0.4 and try_drop_through()):
@@ -331,9 +384,12 @@ func _physics_process(delta: float) -> void:
 		dash_buf = 0.0
 	_handle_weapon_input(delta)
 
-	var can_heal := (CTL.down("heal") and is_on_floor() and hp < MAX_HP
+	var heal_ready := (CTL.down("heal") and is_on_floor() and hp < max_hp
 		and ink >= HEAL_COST and attack_t <= 0.0 and dash_t <= 0.0
 		and hurt_t <= 0.0 and jump_buf <= 0.0)
+	if heal_ready and heal_charges <= 0 and CTL.pressed("heal"):
+		heal_denied.emit()
+	var can_heal := heal_ready and heal_charges > 0
 	if can_heal and not healing:
 		SND.heal_loop()
 	healing = can_heal
@@ -345,11 +401,13 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0.0, DEC_GROUND * delta)
 		if heal_t >= HEAL_TIME:
 			ink -= HEAL_COST
-			hp = mini(MAX_HP, hp + 1)
+			hp = mini(max_hp, hp + 1)
+			heal_charges = maxi(0, heal_charges - 1)
 			heal_t = 0.0
 			healing = false
 			heal_flash = 0.4
-			hp_changed.emit(hp, MAX_HP)
+			hp_changed.emit(hp, max_hp)
+			heal_charges_changed.emit(heal_charges)
 			InkFx.text_fx(global_position.x, global_position.y - 35, "+1", 25, InkR.GOLD, false)
 			InkFx.ring(global_position.x, global_position.y, 8, 64, InkR.GOLD, 0.4, 3)
 			SND.heal()
@@ -380,12 +438,14 @@ func _physics_process(delta: float) -> void:
 		_apply_run(ax * (0.35 if attack_t > 0.0 else 1.0), delta)
 
 	if jump_buf > 0.0 and coyote > 0.0:
-		velocity.y = -JUMP_VELOCITY
+		velocity.y = -JUMP_VELOCITY * _jump_scale()
 		jump_buf = 0.0
 		coyote = 0.0
 		air_dash = true
 		InkFx.dust(global_position.x, global_position.y + 23, 7, -facing)
 		SND.jump()
+	elif jump_buf > 0.0 and air_jump_ready and hurt_t <= 0.0 and PGS.has_ability(DOUBLE_JUMP):
+		_air_jump()
 
 	var was_grounded := is_on_floor()
 	var fall_speed := velocity.y
@@ -397,6 +457,58 @@ func _physics_process(delta: float) -> void:
 		_dust_time = 0.1
 		InkFx.dust(global_position.x, global_position.y + 23, 2, -facing)
 	queue_redraw()
+
+
+## Второй штрих: прыжок в воздухе, один на подъём. Земля или чекпоинт его возвращают.
+func _air_jump() -> void:
+	velocity.y = -AIR_JUMP_VELOCITY * _jump_scale()
+	jump_buf = 0.0
+	air_jump_ready = false
+	air_dash = true
+	InkFx.ring(global_position.x, global_position.y + 18.0, 6.0, 40.0, InkR.INK_SOFT, 0.28, 2.4)
+	InkFx.ring(global_position.x, global_position.y + 22.0, 4.0, 26.0, InkR.RED, 0.22, 1.6)
+	InkFx.dust(global_position.x, global_position.y + 22.0, 6, 0.0)
+	SND.jump()
+
+
+## Вода: тело, чей центр ниже поверхности, идёт медленнее и прыгает ниже.
+## Раз в 1,2 с оно теряет сердце, но последнее сердце вода не забирает.
+func in_water() -> bool:
+	var water := _water()
+	return water != null and water.depth_at(global_position) > 0.0
+
+
+func _water() -> WaterZones:
+	var par := get_parent()
+	return (par as Level).water if par is Level else null
+
+
+func _speed_scale() -> float:
+	return WATER_SPEED if in_water() else 1.0
+
+
+func _jump_scale() -> float:
+	return WATER_JUMP if in_water() else 1.0
+
+
+func _tick_water(delta: float) -> void:
+	if not in_water():
+		_water_t = WATER_TICK
+		return
+	_water_t -= delta
+	if _water_t <= 0.0:
+		_water_t += WATER_TICK
+		_water_hurt()
+
+
+func _water_hurt() -> void:
+	var fl := _flow()
+	if hp <= 1 or (fl != null and fl.debug_rules.god):
+		return
+	hp -= 1
+	hp_changed.emit(hp, max_hp)
+	InkFx.text_fx(global_position.x, global_position.y - 33, "-1", 20, WATER_TINT, false)
+	InkFx.ring(global_position.x, global_position.y, 6, 30, WATER_TINT, 0.3, 2.0)
 
 
 func _apply_gravity(delta: float) -> void:
@@ -411,7 +523,7 @@ func _apply_run(ax: float, delta: float) -> void:
 	if ax == 0.0:
 		velocity.x = move_toward(velocity.x, 0.0, brake * delta)
 	else:
-		velocity.x = move_toward(velocity.x, ax * RUN_SPEED, accel * delta)
+		velocity.x = move_toward(velocity.x, ax * RUN_SPEED * _speed_scale(), accel * delta)
 
 
 func _try_dash() -> bool:
@@ -718,7 +830,7 @@ func take_damage(amount: int, from_dir: float) -> void:
 		fl.freeze(0.09 if hp == 0 else 0.075)
 	var away := 1.0 if from_dir == 0.0 else from_dir
 	velocity = Vector2(away * HURT_KNOCKBACK.x, HURT_KNOCKBACK.y)
-	hp_changed.emit(hp, MAX_HP)
+	hp_changed.emit(hp, max_hp)
 	if hp == 0:
 		dead = true
 		ink = 0.0
@@ -735,7 +847,9 @@ func take_damage(amount: int, from_dir: float) -> void:
 func respawn() -> void:
 	global_position = _spawn
 	velocity = Vector2.ZERO
-	hp = MAX_HP
+	max_hp = PGS.max_hp()
+	hp = max_hp
+	heal_charges = Difficulty.heal_charges
 	dead = false
 	parry_t = 0.0
 	iframes = 0.0
@@ -762,6 +876,7 @@ func respawn() -> void:
 	_dash_hint = 0.0
 	jump_buf = 0.0
 	coyote = 0.0
+	air_jump_ready = false
 	# Возрождение согласовано с загрузкой сейва: чернила обнуляются,
 	# незавершённый замах и накопленное комбо не переезжают в новый забег.
 	ink = 0.0
@@ -770,7 +885,8 @@ func respawn() -> void:
 	attack_dir = "fwd"
 	_struck = false
 	_hit_targets.clear()
-	hp_changed.emit(hp, MAX_HP)
+	hp_changed.emit(hp, max_hp)
+	heal_charges_changed.emit(heal_charges)
 	spawn_effect()
 
 
@@ -787,7 +903,6 @@ func _process(delta: float) -> void:
 	_visual.x = global_position.x - 14.0
 	_visual.y = global_position.y - 23.0
 	_visual.vx = velocity.x
-	_visual.vy = velocity.y
 	_visual.facing = facing
 	_visual.grounded = is_on_floor()
 	_visual.dead = dead
@@ -795,8 +910,14 @@ func _process(delta: float) -> void:
 	_visual.hurt_t = hurt_t
 	_visual.healing = healing
 	_visual.heal_t = heal_t
-	_visual.squash = 0.91 if healing else (1.08 if hurt_t > 0.0 else 1.0)
+	_visual.squash = 0.91 if healing else (0.94 if hurt_t > 0.0 else 1.0)
 	_visual.dash_active = dash_t > 0.0
+	if weapon != null:
+		if weapon != _weapon_id_source:
+			_weapon_id_source = weapon
+			_weapon_id_text = String(weapon.id)
+		_visual.weapon_id = _weapon_id_text
+		_visual.trail_color = weapon.ink
 	_visual.t += delta
 	_visual.run_phase += absf(velocity.x) * delta * 0.085
 	_visual.blink_t -= delta
@@ -855,7 +976,9 @@ func spawn_effect() -> void:
 func spawn_slash() -> void:
 	var a0 := -1.2 if attack_facing > 0 else PI + 1.2
 	var a1 := 1.05 if attack_facing > 0 else PI - 1.05
-	var origin := global_position + Vector2(attack_facing * 6, -2)
+	# The smear lives in front of the hand, not around the player's waist:
+	# the actor's own trail draws the close arc, this is the wet after-stroke.
+	var origin := global_position + Vector2(attack_facing * 16, -6)
 	if attack_dir == "up":
 		a0 = PI + 0.35
 		a1 = TAU - 0.35
@@ -866,7 +989,8 @@ func spawn_slash() -> void:
 		origin = global_position + Vector2(0, 12)
 	var radius := maxf(54 + attack_step * 3, weapon.swing_radius) + (12.0 if swing_heavy else 0.0)
 	InkFx.slash(origin.x, origin.y, a0, a1, radius, 27.0 if swing_heavy else 20.0,
-		10.0 if swing_heavy else 7.0, swing_active + 0.11, weapon.ink)
+		10.0 if swing_heavy else 7.0, swing_active + 0.11, weapon.ink,
+		1.0 if swing_heavy else 0.66)
 	if swing_heavy:
 		InkFx.ring(origin.x, origin.y, 8, 82, weapon.ink, 0.24, 4)
 	InkFx.sparks(origin.x + cos(a1) * 34, origin.y + sin(a1) * 34, a1, 3, InkR.INK_SOFT)

@@ -50,8 +50,8 @@ func _draw_hitboxes() -> void:
 	for e in lvl.enemies:
 		if not is_instance_valid(e) or not e.visible:
 			continue
-		var r := Vector2(28.0, 44.0) if e is Keeper else Vector2(18.0, 20.0)
-		var off := Vector2(0.0, -32.0) if e is Keeper else Vector2.ZERO
+		var r := Vector2(28.0, 44.0) if Level.is_boss(e) else Vector2(18.0, 20.0)
+		var off := Vector2(0.0, -32.0) if Level.is_boss(e) else Vector2.ZERO
 		InkR.dbg_rect(e.global_position.x + off.x - r.x, e.global_position.y + off.y - r.y, r.x * 2.0, r.y * 2.0, InkR.RED, 0.85)
 	for child in lvl.get_children():
 		if child is EnemyProjectile and not child.visible:

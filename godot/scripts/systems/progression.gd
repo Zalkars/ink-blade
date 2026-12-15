@@ -44,11 +44,52 @@ func grant_ability(id: StringName) -> void:
 
 
 func max_hp() -> int:
-	return clampi(BASE_MAX_HP + floori(float(shards) / SHARDS_PER_HEART), BASE_MAX_HP, MAX_HP)
+	return max_hp_for(shards)
+
+
+## Предел здоровья для заданного числа осколков: нужен до загрузки сейва в PGS.
+static func max_hp_for(shard_count: int) -> int:
+	return clampi(BASE_MAX_HP + floori(float(shard_count) / SHARDS_PER_HEART), BASE_MAX_HP, MAX_HP)
 
 
 func max_ink() -> int:
 	return clampi(BASE_MAX_INK + vessels * INK_PER_VESSEL, BASE_MAX_INK, MAX_INK)
+
+
+## Осколок сердца. Возвращает true, если он закрыл сердце и предел здоровья вырос.
+func add_shard() -> bool:
+	if shards >= MAX_SHARDS:
+		return false
+	var before := max_hp()
+	shards += 1
+	return max_hp() > before
+
+
+## Сосуд расширяет чернильницу. false, если все сосуды уже собраны.
+func add_vessel() -> bool:
+	if vessels >= MAX_VESSELS:
+		return false
+	vessels += 1
+	return true
+
+
+func add_mark(id: StringName) -> bool:
+	if id.is_empty() or marks_owned.has(id):
+		return false
+	marks_owned.append(id)
+	return true
+
+
+func add_name(id: StringName) -> bool:
+	if id.is_empty() or names.has(id):
+		return false
+	names.append(id)
+	return true
+
+
+func clear_chapter(id: StringName) -> void:
+	if not id.is_empty() and not chapters_cleared.has(id):
+		chapters_cleared.append(id)
 
 
 ## Экипировка атомарная: при любой ошибке текущий набор остаётся прежним.

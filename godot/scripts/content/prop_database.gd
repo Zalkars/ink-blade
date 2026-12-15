@@ -1,14 +1,14 @@
 extends Node
 
 const DIRECTORY := "res://content/props/"
-const MANIFEST := "res://content/manifest.json"
 
 var _defs: Dictionary[StringName, PropDef] = {}
 
 
 func _ready() -> void:
 	if OS.has_feature("template") and not OS.has_feature("editor"):
-		var entries = LevelData.read_json(MANIFEST).get("props", {})
+		var root = DB.manifest_data()
+		var entries = root.get("props", {}) if root is Dictionary else {}
 		if not entries is Dictionary:
 			push_error("PDB: некорректная секция props в манифесте")
 			return

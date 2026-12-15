@@ -114,9 +114,11 @@ func prev_lang() -> void:
 	lang = _codes[(i - 1 + _codes.size()) % _codes.size()]
 
 
-## Название текущего языка на нём самом (например «Русский»).
-func lang_name() -> String:
-	return str(_names.get(lang, lang))
+## Название языка на нём самом (например «Русский»). Без аргумента — текущий:
+## список языков в настройках должен показывать «Русский / English», не «RU / EN».
+func lang_name(code := "") -> String:
+	var key := lang if code.is_empty() else code
+	return str(_names.get(key, key))
 
 
 func languages() -> Array[String]:

@@ -164,5 +164,45 @@ func _contracts() -> void:
 	var before := room.get_child_count()
 	boss._physics_process(0.1)
 	check(room.get_child_count() == before, 'phase two rain cannot overlap recovery opportunity')
+	# A parried wave opens the seal through the projectile contract.
+	boss.stun_t = 0.0
+	boss.state = Keeper.State.STALK
+	boss.seal_open = false
+	boss.seal_t = 0.0
+	boss._sweep()
+	boss.seal_open = false
+	boss.seal_t = 0.0
+	var wave: InkWave = null
+	for child in room.get_children():
+		if child is InkWave:
+			wave = child
+	check(wave != null and wave.parryable, 'sweep serves a parryable wave')
+	if wave != null:
+		p.hurt_t = 0.0
+		p.iframes = 0.0
+		p.parry_t = 0.14
+		check(wave.parry_by(p), 'wave parry connects')
+		check(boss.seal_open and boss.seal_t >= 2.4, 'parried wave exposes the seal')
+	# Quarter health triggers the ink hands; surviving them earns a long window.
+	boss.stun_t = 0.0
+	boss._physics_process(1.0 / 120.0)
+	boss.phase = 2
+	boss.open_seal(1.0)
+	var hp_before_hands := p.hp
+	p.global_position = Vector2(boss.global_position.x, boss.global_position.y - 10.0)
+	boss.hit(31, 1, 0.0, false, false)
+	check(boss.ruptured and boss.state == Keeper.State.RUPTURE, 'quarter health starts the ink hands')
+	check(boss._rupture_columns.size() == 3, 'ink hands mark three columns around the player')
+	for i in 300:
+		boss._physics_process(1.0 / 120.0)
+		if boss._rupture_struck:
+			break
+	check(boss._rupture_struck, 'ink hands erupt after the windup')
+	check(p.hp < hp_before_hands, 'standing inside a column costs health')
+	for i in 600:
+		if boss.state == Keeper.State.RECOVER:
+			break
+		boss._physics_process(1.0 / 120.0)
+	check(boss.state == Keeper.State.RECOVER and boss.seal_open, 'rupture ends in a long exhausted window')
 	room.queue_free()
 	await get_tree().physics_frame

@@ -22,7 +22,10 @@
   "doors": [{ "id": "vault_door", "x": 1136, "y": 608, "w": 32, "h": 224 }],
   "switches": [{ "id": "annex_lever", "x": 832, "y": 448, "targets": ["vault_door"] }],
   "placements": [{ "id": "annex_sentry", "def_id": "enemy.sentry", "x": 696, "y": 448 }],
-  "props": [{ "id": "archive_reward", "def_id": "prop.soul_shard", "x": 1312, "y": 608 }],
+  "props": [
+    { "id": "archive_reward", "def_id": "prop.soul_shard", "x": 1312, "y": 608 },
+    { "id": "archive_heart", "def_id": "prop.heart_shard", "x": 672, "y": 480 }
+  ],
   "decor": [
     { "id": "shelves", "kind": "cabinet", "x": 256, "y": 608 },
     { "id": "guard_lantern", "kind": "lantern", "x": 976, "y": 608 },

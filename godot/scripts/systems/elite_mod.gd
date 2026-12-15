@@ -50,7 +50,7 @@ static func apply(actor: Node, elite_id_value: StringName) -> bool:
 	if not is_known(elite_id_value):
 		push_warning("elite: неизвестный модификатор " + String(elite_id_value))
 		return false
-	if actor is Keeper:
+	if Level.is_boss(actor):
 		return false
 	if not elite_id(actor).is_empty():
 		return false

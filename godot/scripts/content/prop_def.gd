@@ -2,8 +2,8 @@ class_name PropDef
 extends Resource
 
 ## kind остаётся строкой: старые карточки и валидатор не переписываются.
-const KINDS := ["pickup", "heart_shard", "ink_vessel", "mark", "name", "weapon", "key"]
-const PAYLOAD_KINDS := ["mark", "name", "weapon", "key"]
+const KINDS := ["pickup", "heart_shard", "ink_vessel", "mark", "name", "weapon", "key", "ability"]
+const PAYLOAD_KINDS := ["mark", "name", "weapon", "key", "ability"]
 
 @export var id: StringName
 @export var kind := "pickup"
@@ -13,7 +13,7 @@ const PAYLOAD_KINDS := ["mark", "name", "weapon", "key"]
 ## Для "pickup" это количество чернил; поле не переименовывается до 0.8.
 @export_range(1, 99) var soul_amount := 10
 @export var amount := 1
-## ID пометки, имени, оружия или ключа.
+## ID пометки, имени, оружия, ключа или способности.
 @export var payload: StringName
 
 

@@ -14,6 +14,9 @@ const ALIASES := "res://content/aliases.tres"
 var _defs: Dictionary = {}
 var _aliases: Dictionary = {}
 var _source := ""
+var _manifest_read := false
+var _manifest_text := ""
+var _manifest: Variant = null
 
 
 func _ready() -> void:
@@ -67,12 +70,31 @@ func _scan() -> void:
 	dir.list_dir_end()
 
 
+func manifest_text() -> String:
+	_read_manifest()
+	return _manifest_text
+
+
+func manifest_data() -> Variant:
+	_read_manifest()
+	return _manifest
+
+
+func _read_manifest() -> void:
+	if _manifest_read:
+		return
+	_manifest_read = true
+	_manifest_text = FileAccess.get_file_as_string(MANIFEST)
+	if not _manifest_text.is_empty():
+		_manifest = JSON.parse_string(_manifest_text)
+
+
 func _load_manifest() -> void:
-	var text := FileAccess.get_file_as_string(MANIFEST)
+	var text := manifest_text()
 	if text.is_empty():
 		push_warning("DB: нет manifest.json, читаю папку напрямую")
 		return
-	var parsed = JSON.parse_string(text)
+	var parsed = manifest_data()
 	if typeof(parsed) != TYPE_DICTIONARY:
 		push_error("DB: плохой manifest.json")
 		return

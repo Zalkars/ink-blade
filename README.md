@@ -11,7 +11,8 @@ Windows поставляется отдельным EXE, Android — подпи�
 Хранилище Архива и редактор, в котором можно собрать собственный маршрут.
 
 [**Скачать v0.5.2 для Windows и Android**](https://github.com/Zalkars/ink-blade/releases/tag/v0.5.2) ·
-[История изменений](CHANGELOG.md) · [Технический бриф](docs/tech-brief.md)
+[История изменений](CHANGELOG.md) · [Технический бриф](docs/tech-brief.md) ·
+[Планы развития](docs/game-design/README.md)
 
 ![Чернильный клинок](docs/screenshots/v0.4.3-title.png)
 

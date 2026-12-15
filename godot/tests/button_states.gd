@@ -131,7 +131,7 @@ func _ready() -> void:
 		settings._end_capture()
 	settings.pages.current_tab = 2
 	await frames()
-	var option: OptionButton = settings.pages.get_child(2).get_child(0).get_child(0).get_child(1)
+	var option: OptionButton = settings.pages.get_child(2).find_children("*", "OptionButton", true, false)[0]
 	option.grab_focus()
 	pointer(option, true)
 	await frames()
@@ -140,7 +140,7 @@ func _ready() -> void:
 	option.get_popup().hide()
 	settings.pages.current_tab = 3
 	await frames()
-	var toggle: CheckButton = settings.pages.get_child(3).get_child(0).get_child(0).get_child(1)
+	var toggle: CheckButton = settings.pages.get_child(3).find_children("*", "CheckButton", true, false)[0]
 	toggle.grab_focus()
 	pointer(toggle, true)
 	await frames()

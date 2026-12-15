@@ -48,6 +48,8 @@ func nearest(feet: Vector2) -> Dictionary:
 	var candidate := {}
 	for section in ["switches", "exits"]:
 		for item in world.get(section, []):
+			if item.get("story", false):
+				continue
 			var point := RoomLinks.point(item)
 			var distance := feet.distance_squared_to(point)
 			if distance < best:
@@ -78,13 +80,35 @@ func interact(candidate: Dictionary) -> bool:
 	if candidate.section == "exits":
 		travel_requested.emit(item)
 		return true
-	active_switches.append(item.id)
-	for id in item.targets:
+	_open(item)
+	activated.emit()
+	return true
+
+
+## Сюжетный флаг — переключатель с `"story": true`. Его открывает диалог или триггер.
+func grant(flag_id: String) -> bool:
+	if flag_id in active_switches:
+		return false
+	for item in world.get("switches", []):
+		if item.id == flag_id:
+			_open(item)
+			return true
+	return false
+
+
+## Флаг с `"after": "<id врага>"` открывается, когда этот враг убит.
+func on_killed(placement_id: String) -> void:
+	for item in world.get("switches", []):
+		if String(item.get("after", "")) == placement_id:
+			grant(String(item.id))
+
+
+func _open(lever: Dictionary) -> void:
+	active_switches.append(lever.id)
+	for id in lever.targets:
 		if _barriers.has(id):
 			_barriers[id].set_deferred("disabled", true)
 	queue_redraw()
-	activated.emit()
-	return true
 
 
 func _draw() -> void:
@@ -102,6 +126,8 @@ func _draw() -> void:
 			draw_line(Vector2(rect.position.x, y), Vector2(rect.end.x, y), INK, 3)
 		draw_circle(rect.get_center(), 6, BRASS)
 	for row in world.get("switches", []):
+		if row.get("story", false):
+			continue
 		var feet := RoomLinks.point(row)
 		var enabled: bool = row.id in active_switches
 		var joint := feet - Vector2(0, 16)

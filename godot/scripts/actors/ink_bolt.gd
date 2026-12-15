@@ -15,6 +15,7 @@ var velocity := Vector2.ZERO
 var damage := 1
 var life := LIFETIME
 var _trail: Array[Vector2] = []
+static var _shape: CircleShape2D
 
 
 func _ready() -> void:
@@ -22,9 +23,10 @@ func _ready() -> void:
 	collision_mask = 3
 	monitoring = true
 	var shape := CollisionShape2D.new()
-	var circle := CircleShape2D.new()
-	circle.radius = RADIUS
-	shape.shape = circle
+	if _shape == null:
+		_shape = CircleShape2D.new()
+		_shape.radius = RADIUS
+	shape.shape = _shape
 	add_child(shape)
 	body_entered.connect(_on_body_entered)
 
@@ -89,19 +91,25 @@ func _draw() -> void:
 	InkR.init_static()
 	InkR.set_canvas(self)
 	InkR.begin_frame(LIFETIME - life)
+	var trail_line := PackedVector2Array()
 	for i in _trail.size():
 		var p := to_local(_trail[i])
 		var k := 1.0 - float(i) / maxf(1, _trail.size())
+		trail_line.append(p)
 		InkR.srand(i + int(global_position.x))
-		InkR.blob(p.x, p.y, RADIUS * k * 0.8, INK, null, 2.0, k * 0.5, 0.8, 10, 0.13, false)
+		InkR.blob(p.x, p.y, RADIUS * k * 0.85, RED, null, 2.0, k * 0.10, 0.8, 10, 0.13, false)
+		InkR.blob(p.x, p.y, RADIUS * k * 0.68, INK, null, 2.0, k * 0.62, 0.8, 10, 0.13, false)
+	if trail_line.size() >= 2:
+		draw_polyline(trail_line, Color(RED, 0.28), 1.4, true)
 	# Elongated wet core and loose satellite beads follow the shot direction.
 	var tail := -velocity.normalized()
 	for j in 3:
 		var bead := tail * (17.0 + j * 9.0) + tail.orthogonal() * sin(life * 19.0 + j) * 3.0
-		draw_circle(bead, 2.4 - j * 0.5, Color(INK, 0.7 - j * 0.13))
+		draw_circle(bead, 2.4 - j * 0.5, Color(RED if j == 0 else INK, 0.7 - j * 0.13))
+	draw_line(tail * 12.0, tail * 30.0, Color(RED, 0.4), 2.0)
 	InkR.srand(int(global_position.x))
-	InkR.blob(0, 0, RADIUS, INK, INK, 1.5, 1.0, 1.2, 10, 0.12)
-	InkR.blob(-2, -1, RADIUS * 0.45, RED, null, 2.0, 1.0, 0.5, 10, 0.13, false)
+	InkR.blob(0, 0, RADIUS, INK, RED, 1.6, 1.0, 1.2, 10, 0.12)
+	InkR.blob(-2, -1, RADIUS * 0.52, RED, null, 2.0, 1.0, 0.55, 10, 0.13, false)
 	InkR.blob(3, -4, 2.2, InkR.CREAM, null, 2.0, 1.0, 0.2, 10, 0.13, false)
 	if parry_glint:
 		CombatFx.parry_glint(self, Vector2.ZERO)

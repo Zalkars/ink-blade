@@ -25,7 +25,9 @@ var _guard := 0
 
 
 func _ready() -> void:
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Hidden dialogue never blocks the world. While visible, a mouse click on
+	# desktop should advance; touch already advances through mobile_controls.
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	InkR.init_static()
 	visible = false
 	resized.connect(queue_redraw)
@@ -92,6 +94,14 @@ func _physics_process(delta: float) -> void:
 		return
 	if previous_ink_frame != int(_t * 10.0):
 		queue_redraw()
+
+
+func _gui_input(event: InputEvent) -> void:
+	if not visible or _guard > 0 or CTL.touch_enabled:
+		return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		advance()
+		accept_event()
 
 
 func _draw() -> void:

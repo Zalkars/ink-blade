@@ -25,9 +25,13 @@ const VICTORY_HOLD := 0.85
 const VICTORY_FADE := 0.45
 
 var shake_enabled := true
+var flash_enabled := true
 var master_volume := 0.8
 var vsync_enabled := true
-var frame_rate := 60
+var frame_rate := 120
+## Явный выбор частоты в настройках. Старые конфиги писали 60 по умолчанию,
+## поэтому без этой метки игра поднимает частоту до 120.
+var frame_rate_explicit := false
 var resolution_index := 0
 const RESOLUTIONS := [Vector2i(1280,720), Vector2i(1600,900), Vector2i(1920,1080), Vector2i(2560,1440), Vector2i(3840,2160)]
 var state := State.TITLE
@@ -66,6 +70,11 @@ var _before_route_storage := ""
 var _before_route_slot := ""
 var _room_states: Dictionary = {}
 var _room_entry := ""
+var _room_label_key := ""
+var _room_label_lang := ""
+var _room_label_device := ""
+var _room_label_interact := ""
+var _room_label_text := ""
 var _editor_was_paused := false
 var debug_flight_speed := 420.0
 var debug_rules := {"flight": false, "god": false, "damage": false,
@@ -78,6 +87,8 @@ var _console_guard := 0
 ## Финал играет один раз: после него открывается окно зачистки, а не возврат в игру.
 var _finale_pending := false
 var _finale_seen := false
+## Тема босса включилась: не дёргаем планировщик каждый кадр.
+var _boss_music := false
 ## Записи сейва сведены в одну отложенную: пачка убийств и чернильные
 ## следы дают один файл, а не десятки записей на главном потоке.
 var _save_dirty := false
@@ -241,7 +252,7 @@ func _physics_process(delta: float) -> void:
 		if _save_delay <= 0.0:
 			_autosave(_finale_pending or state == State.CLEARED, false, true)
 	if state != State.PLAY or settings.visible or debug_panel.visible or console.visible:
-		hud.set_room_prompt("")
+		_set_room_prompt("")
 	if settings.visible or debug_panel.visible or console.visible:
 		return
 	if state == State.PLAY:
@@ -260,6 +271,10 @@ func _physics_process(delta: float) -> void:
 		camera.offset = Vector2(shake.x, shake.y)
 		camera.rotation = shake.z
 		_check_zone_transition()
+		if not _boss_music and is_instance_valid(level) and is_instance_valid(level.boss) \
+			and level.boss.engaged and not level.boss.dead:
+			_boss_music = true
+			SND.music(&"boss")
 	elif state == State.DEAD:
 		var shake := InkFx.shake_offset() if shake_enabled else Vector3.ZERO
 		camera.offset = Vector2(shake.x, shake.y)
@@ -576,25 +591,43 @@ func _open_editor_after_test() -> void:
 	mobile_controls.refresh_draw_state()
 
 
+func _set_room_prompt(message: String, enabled := false) -> void:
+	if hud.room_prompt != message or hud.room_action_available != enabled:
+		hud.set_room_prompt(message, enabled)
+
+
+func _room_label(key: String) -> String:
+	var device := CTL.device
+	var interact := CTL.label_of("interact") if device != "touch" else ""
+	if key == _room_label_key and L10N.lang == _room_label_lang and device == _room_label_device and interact == _room_label_interact:
+		return _room_label_text
+	var label := L10N.t(key)
+	if device != "touch":
+		label = "%s · %s" % [interact, label]
+	_room_label_key = key
+	_room_label_lang = L10N.lang
+	_room_label_device = device
+	_room_label_interact = interact
+	_room_label_text = label
+	return label
+
+
 func _update_room_interaction() -> void:
 	if not is_instance_valid(level) or not is_instance_valid(player) or not is_instance_valid(level.devices):
-		hud.set_room_prompt("")
+		_set_room_prompt("")
 		return
 	var candidate: Dictionary = level.devices.nearest(player.global_position + Vector2(0, 23))
 	if candidate.is_empty():
-		hud.set_room_prompt("")
+		_set_room_prompt("")
 		return
 	var enabled := level.devices.available(candidate)
 	var key := "room.open_switch" if candidate.section == "switches" else "room.enter"
 	if candidate.item.get("finish", false):
 		key = "room.finish"
 	if not enabled:
-		hud.set_room_prompt(L10N.t("room.engaged" if candidate.section == "switches" else "room.locked"))
+		_set_room_prompt(L10N.t("room.engaged" if candidate.section == "switches" else "room.locked"))
 		return
-	var label := L10N.t(key)
-	if CTL.device != "touch":
-		label = "%s · %s" % [CTL.label_of("interact"), label]
-	hud.set_room_prompt(label, true)
+	_set_room_prompt(_room_label(key), true)
 	if CTL.pressed("interact"):
 		level.devices.interact(candidate)
 
@@ -746,7 +779,7 @@ func _check_world_bounds() -> bool:
 			player.velocity = Vector2.ZERO
 			return true
 		player.iframes = 0.0
-		player.take_damage(player.MAX_HP, 0.0)
+		player.take_damage(player.max_hp, 0.0)
 		return true
 	return false
 
@@ -778,7 +811,7 @@ func load_level(wanted: String) -> bool:
 
 
 ## Тренировочная арена из панели разработчика. Текущий забег уже сохранён,
-## а training_arena выключает автосейв, чтобы арена не затёрла сюжет.
+## а qa_session выключает автосейв, чтобы арена не затёрла сюжет.
 func start_training() -> bool:
 	if is_testing_level() or is_custom_route() or not LVL.has("test_combat"):
 		return false
@@ -827,7 +860,7 @@ func continue_run(slot: String = SaveGame.AUTOSAVE) -> void:
 
 func _respawn_if_dead(data: Dictionary) -> Dictionary:
 	if bool(data.get("dead", false)):
-		data["hp"] = Player.MAX_HP
+		data["hp"] = PGS.max_hp_for(int(data.get("shards", 0)))
 		data["ink"] = 0.0
 		data["dead"] = false
 	return data
@@ -954,11 +987,12 @@ func _start_level(save: Dictionary, with_intro := false, definition: LevelData =
 	_restore_story_rewards(save.get("dialogue", {}))
 	if not wanted_weapon.is_empty():
 		player.equip_weapon(wanted_weapon)
-	var hp := int(save.get("hp", player.MAX_HP))
-	player.hp = clampi(hp, 1, player.MAX_HP)
+	var hp := int(save.get("hp", player.max_hp))
+	player.hp = clampi(hp, 1, player.max_hp)
 	# v7 пишет ink; fallback soul держит прямые вызовы _start_level со старыми данными.
 	player.ink = clampf(float(save.get("ink", save.get("soul", 0.0))), 0.0, player.max_ink)
-	player.hp_changed.emit(player.hp, player.MAX_HP)
+	player.hp_changed.emit(player.hp, player.max_hp)
+	player.heal_denied.connect(_on_heal_denied)
 	var combat_ink := CombatFx.layer(player)
 	combat_ink.restore_state(save.get("ink_marks", []))
 	combat_ink.persistent_marks_changed.connect(_on_ink_changed)
@@ -979,6 +1013,10 @@ func _start_level(save: Dictionary, with_intro := false, definition: LevelData =
 	camera.reset_smoothing()
 	hud.bind(player)
 	hud.bind_boss(level.boss)
+	_boss_music = false
+	SND.music(&"explore")
+	if level.boss != null and not level.boss.phase_changed.is_connected(_on_boss_phase):
+		level.boss.phase_changed.connect(_on_boss_phase)
 	_show_zone_banner()
 	InkFx.flash_screen(0.55, InkR.CREAM)
 	var pending_finale := bool(save.get("cleared", false)) and not _finale_seen
@@ -1204,6 +1242,8 @@ func _show_title() -> void:
 	title_screen.input_guard = 0.0
 	title_screen.visible = true
 	state = State.TITLE
+	_boss_music = false
+	SND.music(&"")
 	camera.global_position = Vector2(640.0, 360.0)
 	camera.reset_smoothing()
 
@@ -1228,12 +1268,19 @@ func _on_checkpoint(id: String, _pos: Vector2) -> void:
 	if level != null:
 		level.activate_checkpoint(id)
 	if player != null and not loaded_overlap:
-		player.hp = player.MAX_HP
-		player.hp_changed.emit(player.hp, player.MAX_HP)
+		player.hp = player.max_hp
+		player.hp_changed.emit(player.hp, player.max_hp)
+		player.rest()
 	if fresh:
 		if id != "cp_01":
 			_show_zone_banner()
 		_autosave(false)
+
+
+## Вторая фаза Хранителя звучит как сломанная печать.
+func _on_boss_phase(phase: int) -> void:
+	if phase == 2:
+		SND.gate(true)
 
 
 ## Мир помнит убитых: после смерти они не возвращаются.
@@ -1243,12 +1290,34 @@ func _on_enemy_died(id: String) -> void:
 	# считаются в статистике — иначе после «Продолжить» счётчик скачет.
 	if level == null or not level.is_temporary_id(id):
 		run_kills += 1
+	if is_instance_valid(level) and is_instance_valid(level.boss) and level.boss.dead:
+		_boss_music = false
+		SND.music(&"explore")
 	_request_autosave(0.0)
 
 
-func _on_prop_collected(display_name_key: String) -> void:
-	hud.show_toast(L10N.t("ui.hud.toast.pickup", [L10N.t(display_name_key)]))
+func _on_prop_collected(display_name_key: String, kind: String = "pickup") -> void:
+	match kind:
+		"heart_shard":
+			var progress := PGS.shards % PGS.SHARDS_PER_HEART
+			if progress == 0 and PGS.shards > 0:
+				hud.show_toast(L10N.t("ui.hud.toast.heart_full", [player.max_hp]))
+			else:
+				hud.show_toast(L10N.t("ui.hud.toast.heart_shard", [progress, PGS.SHARDS_PER_HEART]))
+		"ink_vessel":
+			hud.show_toast(L10N.t("ui.hud.toast.vessel", [roundi(player.max_ink)]))
+		"ability":
+			hud.show_banner(L10N.t(display_name_key),
+				L10N.t(display_name_key.trim_suffix(".name") + ".hint"), 5.5)
+		"mark", "name", "key", "weapon":
+			hud.show_toast(L10N.t("ui.hud.toast." + kind, [L10N.t(display_name_key)]))
+		_:
+			hud.show_toast(L10N.t("ui.hud.toast.pickup", [L10N.t(display_name_key)]))
 	_request_autosave(0.0)
+
+
+func _on_heal_denied() -> void:
+	hud.show_toast(L10N.t("ui.hud.toast.heal_spent"))
 
 
 func _on_switch_activated() -> void:
@@ -1316,6 +1385,7 @@ func play_cutscene(id: String) -> bool:
 	CTL.clear_touch()
 	state = State.CUTSCENE
 	get_tree().paused = true
+	overlay.close()
 	hud.visible = false
 	mobile_controls.refresh_draw_state()
 	return true
@@ -1327,6 +1397,7 @@ func play_dialogue(id: String, resume_line := 0) -> bool:
 	CTL.clear_touch()
 	state = State.DIALOGUE
 	get_tree().paused = true
+	overlay.close()
 	hud.visible = false
 	mobile_controls.refresh_draw_state()
 	return true
@@ -1365,6 +1436,8 @@ func _on_dialogue_finished(_id: String, grant: String) -> void:
 
 
 func _on_player_died() -> void:
+	_boss_music = false
+	SND.music(&"explore")
 	CTL.clear_touch()
 	freeze(0.09)
 	state = State.DEAD
@@ -1384,6 +1457,7 @@ func _on_cleared(live := false) -> void:
 		return
 	_finale_seen = false
 	_finale_pending = true
+	PGS.clear_chapter(StringName(level_id))
 	_autosave(true)
 	if not live or state != State.PLAY or not is_instance_valid(level.boss) or not level.boss.dead:
 		_open_finale()
@@ -1461,7 +1535,7 @@ func _autosave(cleared: bool, force := false, background := false) -> void:
 		level_id, checkpoint_id, level.killed_ids.size(), level.fired_triggers.size(), level.collected_props.size(),
 		_room_entry, level.devices.active_switches.size(),
 		granted_rewards, player.weapon_ids(), player.current_weapon_id(),
-		player.MAX_HP if dead_now else player.hp,
+		player.max_hp if dead_now else player.hp,
 		0.0 if dead_now else snappedf(player.ink, 0.1),
 		dead_now, ink.revision, level.enemy_count(), cleared, _finale_seen,
 		PGS.save_dict(),
@@ -1479,7 +1553,7 @@ func _autosave(cleared: bool, force := false, background := false) -> void:
 		"grants": granted_rewards.duplicate(),
 		"weapons": player.weapon_ids(),
 		"weapon": player.current_weapon_id(),
-		"hp": player.MAX_HP if dead_now else player.hp,
+		"hp": player.max_hp if dead_now else player.hp,
 		"ink": 0.0 if dead_now else player.ink,
 		"dead": dead_now,
 		"dialogue": {"id": dialogue.dialogue_id, "line": dialogue.index} if dialogue_open else {},
@@ -1615,12 +1689,16 @@ func load_preferences() -> void:
 	var saved_slot := str(cfg.get_value("saves", "selected_slot", SaveGame.AUTOSAVE))
 	title_slot = saved_slot if not qa_session and saved_slot in SaveGame.MANUAL_SLOTS else SaveGame.AUTOSAVE
 	shake_enabled = bool(cfg.get_value("general", "shake", true))
+	flash_enabled = bool(cfg.get_value("general", "flash", true))
 	master_volume = clampf(float(cfg.get_value("general", "volume", 0.8)), 0, 1)
 	CTL.vibration_enabled = bool(cfg.get_value("general", "vibration", true))
 	SND.set_muted(bool(cfg.get_value("general", "muted", false)))
 	vsync_enabled = bool(cfg.get_value("display", "vsync", true))
-	var saved_rate = cfg.get_value("display", "frame_rate", 60)
-	frame_rate = int(saved_rate) if saved_rate in FRAME_RATES else 60
+	frame_rate_explicit = bool(cfg.get_value("display", "frame_rate_explicit", false))
+	var saved_rate = cfg.get_value("display", "frame_rate", 120)
+	frame_rate = int(saved_rate) if saved_rate in FRAME_RATES else 120
+	if not frame_rate_explicit:
+		frame_rate = 120
 	resolution_index = clampi(int(cfg.get_value("display", "resolution", 0)), 0, RESOLUTIONS.size() - 1)
 	apply_preferences()
 
@@ -1630,6 +1708,7 @@ func apply_preferences() -> void:
 	Engine.max_fps = frame_rate
 	if is_instance_valid(player):
 		player.parry_window = Difficulty.parry_window
+	InkFx.flash_enabled = flash_enabled
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(master_volume, 0.0001)))
 	if not OS.has_feature("mobile") and DisplayServer.get_name() != "headless":
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync_enabled else DisplayServer.VSYNC_DISABLED)
@@ -1660,11 +1739,13 @@ func save_preferences() -> void:
 	if not qa_session:
 		cfg.set_value("saves", "selected_slot", title_slot)
 	cfg.set_value("general", "shake", shake_enabled)
+	cfg.set_value("general", "flash", flash_enabled)
 	cfg.set_value("general", "volume", master_volume)
 	cfg.set_value("general", "vibration", CTL.vibration_enabled)
 	cfg.set_value("general", "muted", SND.muted)
 	cfg.set_value("display", "vsync", vsync_enabled)
 	cfg.set_value("display", "frame_rate", frame_rate)
+	cfg.set_value("display", "frame_rate_explicit", frame_rate_explicit)
 	cfg.set_value("display", "resolution", resolution_index)
 	Difficulty.save_cfg(cfg)
 	cfg.save(SETTINGS_FILE)

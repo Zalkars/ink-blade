@@ -7,7 +7,6 @@ extends Node
 signal loaded
 
 const WEAPON_DIR := "res://content/weapons"
-const MANIFEST := "res://content/manifest.json"
 
 var _defs: Dictionary = {}
 var _source := ""
@@ -51,10 +50,9 @@ func _scan() -> void:
 
 
 func _load_manifest() -> void:
-	var text := FileAccess.get_file_as_string(MANIFEST)
-	if text.is_empty():
+	if DB.manifest_text().is_empty():
 		return
-	var parsed = JSON.parse_string(text)
+	var parsed = DB.manifest_data()
 	if typeof(parsed) != TYPE_DICTIONARY:
 		push_error("WDB: плохой manifest.json")
 		return

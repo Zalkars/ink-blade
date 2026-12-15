@@ -276,15 +276,28 @@ func _check_story_chapter() -> void:
 	if flow.level_id != "ch02_cistern":
 		return
 	await _capture("cistern")
-	await _use(Vector2(1040, 416))
-	_check(flow.level.devices.is_open("sluice"), "the Cistern lever opens the sluice")
-	await _use(Vector2(1936, 608))
+	await _use_clear(Vector2(1040, 700))
+	_check(flow.level.devices.is_open("sluice_gate"), "the Cistern sluice lever opens the first gate")
+	await _use_clear(Vector2(2800, 560))
+	_check(flow.level.devices.is_open("pump_gate"), "the pump lever opens the second gate")
+	await _use_clear(Vector2(4100, 700))
+	_check(flow.level.devices.is_open("arena_gate"), "the gate lever opens the arena")
+	await _use_clear(Vector2(5900, 832))
+	_check(flow.level_id == "ch02_cistern", "the Scriptorium exit stays locked until the Warden falls")
+	var warden = flow.level.boss
+	warden.open_core(5.0)
+	warden.hit(99, 1)
+	await _ticks(4)
+	_check(flow.level.devices.is_open("sluice_door"), "the Warden's key opens the sluice door")
+	await _use_clear(Vector2(5900, 832))
 	_check(flow.level_id == "ch02_scriptorium", "the Cistern connects to the Scriptorium")
 	flow._show_title()
 	flow.title_screen.activate(flow.title_screen.actions.find("play"))
 	flow.title_screen.activate(flow.title_screen.actions.find("continue"))
-	_check(flow.level_id == "ch02_scriptorium" and SaveGame.read_slot("auto").rooms.ch02_cistern.switches == ["sluice_lever"],
-		"story Continue restores the chapter and the Cistern lever")
+	var cistern_switches: Array = SaveGame.read_slot("auto").rooms.ch02_cistern.switches.duplicate()
+	cistern_switches.sort()
+	_check(flow.level_id == "ch02_scriptorium" and cistern_switches == ["gate_lever", "pump_lever", "sluice_lever", "warden_key"],
+		"story Continue restores the chapter and every Cistern switch")
 	if flow.level_id != "ch02_scriptorium":
 		return
 	for i in 3:
@@ -320,6 +333,16 @@ func _move(feet: Vector2) -> void:
 func _use(feet: Vector2) -> void:
 	_move(feet)
 	await _ticks(2)
+	await _interact()
+
+
+## Телепорт к точке может пройти триггер с диалогом: закрываем его до нажатия E.
+func _use_clear(feet: Vector2) -> void:
+	_move(feet)
+	await _ticks(2)
+	while flow.dialogue.visible:
+		flow.dialogue.advance()
+		await _ticks(2)
 	await _interact()
 
 

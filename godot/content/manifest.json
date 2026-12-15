@@ -7,6 +7,13 @@
       "type": "EntityDef",
       "version": 1
     },
+    "boss.warden": {
+      "category": 1,
+      "hash": "3579b9946f70afc0831f64401158d0affba7666e930ad9ec11e814b30b9906a8",
+      "path": "res://content/entities/boss_warden.tres",
+      "type": "EntityDef",
+      "version": 1
+    },
     "enemy.blot": {
       "category": 0,
       "hash": "ec2fd9eaef1eca680784a2becb6a95f579646198577878439bd83cea5bb43e81",
@@ -110,7 +117,7 @@
   "levels": {
     "archive_annex": {
       "data": "res://content/levels/archive_annex.json",
-      "data_hash": "eef470bad2ab1f1a0b03d9eceeb02ff53db347ac92a9a4b60802f6445c9ed385",
+      "data_hash": "811bb15b31b9c47e577c138a1eba6ee53c99383480d7d31b59de07cfbfd3c152",
       "order": 3,
       "qa_only": false,
       "scene": "res://scenes/level/archive_annex.tscn",
@@ -126,7 +133,7 @@
     },
     "ch01_hall": {
       "data": "res://content/levels/ch01_hall.json",
-      "data_hash": "ecc075d000defef31e216563cb40f3463458e14d62c1305f21e222c86eb90447",
+      "data_hash": "e17b917bdf0708ccf8b42865963cf74bf6f077dc6a144d1a2f8d2395bd2436c4",
       "order": 0,
       "qa_only": false,
       "scene": "res://scenes/level/ch01_hall.tscn",
@@ -134,7 +141,7 @@
     },
     "ch02_cistern": {
       "data": "res://content/levels/ch02_cistern.json",
-      "data_hash": "d9c55dacf4227f7f10b04057d93826460d189f08c62ed2014e83799e19d6c4ba",
+      "data_hash": "696d42ac0908c3cf9c05749c144ae6401fb3eb0bf139b454fcb984efe16420ff",
       "order": 4,
       "qa_only": false,
       "scene": "res://scenes/level/ch02_cistern.tscn",
@@ -166,6 +173,94 @@
     }
   },
   "props": {
+    "prop.ability.double_jump": {
+      "display_name_key": "ability.double_jump.name",
+      "hash": "e192f1284c4cf58d1fd4ebbd2007d4dbeffe0af52ff8c11e15dba2b57c836902",
+      "kind": "ability",
+      "path": "res://content/props/ability_double_jump.tres",
+      "type": "PropDef",
+      "version": 1
+    },
+    "prop.heart_shard": {
+      "display_name_key": "prop.heart_shard.name",
+      "hash": "0755dd6727492aab14692d9f83420607cee7c9527916978e928335fc29b1f930",
+      "kind": "heart_shard",
+      "path": "res://content/props/heart_shard.tres",
+      "type": "PropDef",
+      "version": 1
+    },
+    "prop.ink_vessel": {
+      "display_name_key": "prop.ink_vessel.name",
+      "hash": "2ba37d52c2336378b561f8b8f597982710b99a58c29309fa54c026b52a39d5b3",
+      "kind": "ink_vessel",
+      "path": "res://content/props/ink_vessel.tres",
+      "type": "PropDef",
+      "version": 1
+    },
+    "prop.mark.ch02_blot": {
+      "display_name_key": "prop.mark.ch02_blot.name",
+      "hash": "a2af2556103699807f1233ac88485ab9f1039f167f350b4da816d244342975a9",
+      "kind": "mark",
+      "path": "res://content/props/mark_ch02_blot.tres",
+      "type": "PropDef",
+      "version": 1
+    },
+    "prop.mark.red_note": {
+      "display_name_key": "prop.mark.red_note.name",
+      "hash": "b349a0460e962e8a5b5e84b12932f19d49ec77f3ca1ce53bbb44f30cbff95de9",
+      "kind": "mark",
+      "path": "res://content/props/mark_red_note.tres",
+      "type": "PropDef",
+      "version": 1
+    },
+    "prop.name.archivist": {
+      "display_name_key": "prop.name.archivist.name",
+      "hash": "24999079e6498fad19ed149efae0db48c57f60727fdd557d1ae2c68a9fc467ee",
+      "kind": "name",
+      "path": "res://content/props/name_archivist.tres",
+      "type": "PropDef",
+      "version": 1
+    },
+    "prop.name.ch02_apprentice": {
+      "display_name_key": "prop.name.ch02_apprentice.name",
+      "hash": "b5f94dc891140a7ab1dec459563b015feed51d4516dfc942f0b6dd0761f9e481",
+      "kind": "name",
+      "path": "res://content/props/name_ch02_apprentice.tres",
+      "type": "PropDef",
+      "version": 1
+    },
+    "prop.name.ch02_citizen": {
+      "display_name_key": "prop.name.ch02_citizen.name",
+      "hash": "24c29ef45cf6ab467d2c80c9dd5bef5b813e0e0735b37a7af0d279a618667035",
+      "kind": "name",
+      "path": "res://content/props/name_ch02_citizen.tres",
+      "type": "PropDef",
+      "version": 1
+    },
+    "prop.name.ch02_keeper": {
+      "display_name_key": "prop.name.ch02_keeper.name",
+      "hash": "52a9aa9c375c6010e2adfe9ddffd0cf87ba4582e9b4e7c128b456dcd19d05647",
+      "kind": "name",
+      "path": "res://content/props/name_ch02_keeper.tres",
+      "type": "PropDef",
+      "version": 1
+    },
+    "prop.name.citizen": {
+      "display_name_key": "prop.name.citizen.name",
+      "hash": "1fabd02b8739f73f9abf136ccf98f8114f3cd4909cfbc5ea9281036872709ba0",
+      "kind": "name",
+      "path": "res://content/props/name_citizen.tres",
+      "type": "PropDef",
+      "version": 1
+    },
+    "prop.name.keeper": {
+      "display_name_key": "prop.name.keeper.name",
+      "hash": "d280451a4dd12f210dc1dcb7aeb8af07aaca3edd2dccba7d5c6471c4d46aab66",
+      "kind": "name",
+      "path": "res://content/props/name_keeper.tres",
+      "type": "PropDef",
+      "version": 1
+    },
     "prop.soul_shard": {
       "display_name_key": "prop.soul_shard.name",
       "hash": "214f1086b4af2767181efe2a357413935d5b247268d7e230031d87f19e0309b4",

@@ -49,6 +49,7 @@ var safe := Rect2()
 var _last_state := -1
 var _last_device := ""
 var _mouse_down := false
+var _idle := 0.0
 var feedback := {}
 var _drawing_controls := false
 var _last_dash := -1.0
@@ -101,6 +102,7 @@ func reset() -> void:
 
 
 func _process(delta: float) -> void:
+	_idle += delta
 	if _last_state != flow.state:
 		reset()
 		_last_state = flow.state
@@ -132,7 +134,10 @@ func _process(delta: float) -> void:
 		_last_heal = heal
 		_last_heal_available = heal_available
 		_last_swap = swap
-	modulate.a = 1.0 if editing else CTL.touch_opacity
+	# Buttons fade while the player only moves/looks around, so enemies behind them stay visible.
+	var active := not fingers.is_empty() or _mouse_down or stick_id >= 0
+	var fade := 1.0 if active or _idle < 2.0 else 0.55
+	modulate.a = 1.0 if editing else CTL.touch_opacity * fade
 	if changed:
 		queue_redraw()
 
@@ -220,6 +225,9 @@ func _input(event: InputEvent) -> void:
 		return
 	if is_instance_valid(flow.settings) and flow.settings.visible:
 		return
+	if event is InputEventScreenTouch or event is InputEventScreenDrag \
+			or event is InputEventMouseButton or event is InputEventMouseMotion:
+		_idle = 0.0
 	if event is InputEventScreenTouch:
 		if event.canceled:
 			_release(event.index, event.position, true)
@@ -379,7 +387,7 @@ func available(action: String) -> bool:
 		return true
 	match action:
 		"heal":
-			return flow.player.ink >= Player.HEAL_COST and flow.player.hp < Player.MAX_HP
+			return flow.player.can_start_heal()
 		"swap":
 			return flow.player.weapons.size() > 1
 	return true

@@ -29,6 +29,7 @@ var items: Array[String] = []
 var actions: Array[String] = []
 var _wob := 0.0
 var _confirm_quit := false
+var _quit_choice := 0
 var _confirm_play := false
 var _slots_open := false
 var _play_open := false
@@ -40,6 +41,7 @@ var _baked_bg: ImageTexture = null
 var _baked_size := Vector2.ZERO
 var _baking := false
 var _portrait := PlayerArt.new()
+var _fit_cache: Dictionary = {}
 
 
 func _ready() -> void:
@@ -62,6 +64,7 @@ func refresh() -> void:
 	_slot_keys.clear()
 	_slot_details.clear()
 	_confirm_quit = false
+	_quit_choice = 0
 	_confirm_play = false
 	if _slots_open:
 		_slot_keys.append(SaveGame.AUTOSAVE)
@@ -97,6 +100,16 @@ func _active_slot() -> String:
 	return flow.title_slot if flow != null else SaveGame.AUTOSAVE
 
 
+func _fit_font(label: String, width: float, start: int, floor_size: int) -> int:
+	var key := [label, width, start, floor_size]
+	if not _fit_cache.has(key):
+		var fitted := start
+		while fitted > floor_size and FONT_BOLD.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fitted).x > width:
+			fitted -= 1
+		_fit_cache[key] = fitted
+	return _fit_cache[key]
+
+
 func _ask_overwrite(slot: String) -> void:
 	_overwrite_slot = slot
 	_confirm_play = true
@@ -109,7 +122,11 @@ func _ask_overwrite(slot: String) -> void:
 
 
 func handle_back() -> bool:
-	if _confirm_play or _confirm_quit:
+	if _confirm_quit:
+		_confirm_quit = false
+		queue_redraw()
+		return true
+	if _confirm_play:
 		refresh()
 		return true
 	if _slots_open or _play_open:
@@ -136,6 +153,21 @@ func _physics_process(delta: float) -> void:
 	if input_guard > 0.0:
 		return
 	_wob += delta
+	if _confirm_quit:
+		if CTL.pressed("left") or CTL.pressed("right") or CTL.pressed("up") or CTL.pressed("down"):
+			_quit_choice = 1 - _quit_choice
+			queue_redraw()
+		if CTL.back():
+			_confirm_quit = false
+			queue_redraw()
+			return
+		if CTL.confirm():
+			if _quit_choice == 1:
+				quit_pressed.emit()
+			else:
+				_confirm_quit = false
+			queue_redraw()
+		return
 	if CTL.pressed("down"):
 		selected = (selected + 1) % actions.size()
 		_confirm_quit = false
@@ -395,11 +427,15 @@ func _draw() -> void:
 		var r := item_rect(i)
 		var on := i == selected
 		if on:
-			draw_rect(r, Color(PAPER, 0.92))
-			draw_rect(r, Color(RED, 0.75), false, 2.0)
-			draw_rect(Rect2(r.position, Vector2(5, r.size.y)), RED)
+			InkR.srand(500 + i)
+			InkR.rect(r.position.x, r.position.y, r.size.x, r.size.y,
+				Color(PAPER, 0.92), Color(RED, 0.75), 2.0, 1.0, 0.9)
+			InkR.rect(r.position.x + 1.0, r.position.y + 2.0, 4.0, r.size.y - 4.0,
+				RED, null, 0.0, 1.0, 0.5, false)
 		else:
-			draw_rect(r, Color(PAPER, 0.72 if CTL.touch_enabled else 0.45))
+			InkR.srand(520 + i)
+			InkR.rect(r.position.x, r.position.y, r.size.x, r.size.y,
+				Color(PAPER, 0.6 if CTL.touch_enabled else 0.45), null, 0.0, 1.0, 0.6, false)
 		var label := items[i]
 		if _slots_open and i < _slot_keys.size():
 			if _slot_keys[i] == _active_slot():
@@ -409,11 +445,8 @@ func _draw() -> void:
 			draw_string(FONT_TEXT, r.position + Vector2(15, 49), _slot_details[i],
 				HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 30.0, 15, INK)
 			continue
-		if on and actions[i] == "quit" and _confirm_quit:
-			label = L10N.t("ui.title.quit_confirm")
-		var font_sz := (28 if _slots_open or _confirm_play else 32) if CTL.touch_enabled else (21 if _slots_open or _confirm_play else 27)
-		while font_sz > (22 if CTL.touch_enabled else 14) and FONT_BOLD.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_sz).x > r.size.x - 40.0:
-			font_sz -= 1
+		var font_max := (28 if _slots_open or _confirm_play else 32) if CTL.touch_enabled else (21 if _slots_open or _confirm_play else 27)
+		var font_sz := _fit_font(label, r.size.x - 40.0, font_max, 22 if CTL.touch_enabled else 14)
 		var baseline := r.position.y + (r.size.y + FONT_BOLD.get_ascent(font_sz) - FONT_BOLD.get_descent(font_sz)) * 0.5
 		draw_string(FONT_BOLD, Vector2(r.position.x + 24.0, baseline), label,
 			HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 48.0, font_sz, RED if on else INK)
@@ -422,6 +455,50 @@ func _draw() -> void:
 	draw_rect(Rect2(size.x - 150.0, size.y - 42.0, 138.0, 26.0), Color(PAPER, 0.82))
 	draw_string(FONT_TEXT, Vector2(size.x - 140.0, size.y - 24.0),
 		version_label, HORIZONTAL_ALIGNMENT_RIGHT, 108.0, 14, Color(INK, 0.78))
+
+	if _confirm_quit:
+		_draw_quit_modal()
+
+
+func _draw_quit_modal() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(INK, 0.55))
+	var pr := _quit_modal_rect()
+	InkR.srand(910)
+	InkR.rect(pr.position.x, pr.position.y, pr.size.x, pr.size.y,
+		Color(PAPER, 0.98), INK, 2.6, 1.0, 1.1)
+	InkR.rect(pr.position.x + 6.0, pr.position.y + 6.0, pr.size.x - 12.0, pr.size.y - 12.0,
+		null, InkR.rgba(23, 19, 15, 46), 1.0, 1.0, 0.7)
+	InkR.text(L10N.t("ui.title.quit_confirm"), pr.position.x + pr.size.x * 0.5,
+		pr.position.y + 66.0, 32.0, InkR.F_TITLE, InkR.A_CENTER, INK, 1.0, 3.0)
+	InkR.line(pr.position.x + 34.0, pr.position.y + 82.0, pr.end.x - 34.0, pr.position.y + 82.0,
+		2.0, InkR.rgba(156, 33, 41, 160), 1.0, 1.0)
+	UIText.paragraph(self, FONT_TEXT, L10N.t("ui.new_game.warning"),
+		Rect2(pr.position.x + 34.0, pr.position.y + 96.0, pr.size.x - 68.0, 56.0), 18, Color(INK, 0.78))
+	for i in 2:
+		var rr := _quit_choice_rect(i)
+		var on := i == _quit_choice
+		InkR.srand(920 + i)
+		InkR.rect(rr.position.x, rr.position.y, rr.size.x, rr.size.y,
+			Color(RED, 0.9) if on else Color(PAPER, 0.9),
+			RED if on else Color(INK, 0.7), 2.0, 1.0, 0.8)
+		var text := L10N.t("ui.new_game.cancel") if i == 0 else L10N.t("ui.title.quit")
+		var baseline := rr.position.y + (rr.size.y + FONT_BOLD.get_ascent(22) - FONT_BOLD.get_descent(22)) * 0.5
+		draw_string(FONT_BOLD, Vector2(rr.position.x, baseline), text,
+			HORIZONTAL_ALIGNMENT_CENTER, rr.size.x, 22, PAPER if on else INK)
+
+
+func _quit_modal_rect() -> Rect2:
+	var w := minf(560.0, size.x - 96.0)
+	var h := 236.0
+	return Rect2((size.x - w) * 0.5, (size.y - h) * 0.5, w, h)
+
+
+func _quit_choice_rect(i: int) -> Rect2:
+	var pr := _quit_modal_rect()
+	var bw := minf(200.0, (pr.size.x - 60.0) * 0.5)
+	var total := bw * 2.0 + 16.0
+	return Rect2(pr.position.x + (pr.size.x - total) * 0.5 + i * (bw + 16.0),
+		pr.end.y - 78.0, bw, 52.0)
 
 
 func _draw_touch_header() -> void:
@@ -461,7 +538,10 @@ func _subtitle() -> String:
 		return L10N.t("ui.slots.subtitle_load")
 	if _play_open:
 		var slot := _active_slot()
-		return L10N.t("ui.slots.auto") if slot == SaveGame.AUTOSAVE else L10N.t("ui.slots.slot", [slot.get_slice("_", 1).to_int()])
+		if slot == SaveGame.AUTOSAVE:
+			return L10N.t("ui.slots.auto")
+		var index := SaveGame.MANUAL_SLOTS.find(slot) + 1
+		return L10N.t("ui.slots.slot", [maxi(1, index)])
 	return L10N.t("ui.title.subtitle")
 
 
@@ -535,16 +615,33 @@ func activate(i: int) -> void:
 				SaveGame.current_slot = _active_slot()
 				start_pressed.emit()
 		_:
-			# Выход — только со второго нажатия: случайный пробел или
-			# удар по «ВЫХОД» не должен закрывать игру.
-			if _confirm_quit:
-				quit_pressed.emit()
-			else:
-				_confirm_quit = true
+			# Выход — только через отдельное модальное подтверждение:
+			# случайный пробел или удар по «ВЫХОД» не должен закрывать игру.
+			_quit_choice = 0
+			_confirm_quit = true
 
 
 func _gui_input(event: InputEvent) -> void:
 	if flow != null and (flow.console.visible or (is_instance_valid(flow.debug_panel) and flow.debug_panel.visible)):
+		return
+	if _confirm_quit:
+		if event is InputEventMouseMotion:
+			for i in 2:
+				if _quit_choice_rect(i).has_point(event.position):
+					if _quit_choice != i:
+						_quit_choice = i
+						queue_redraw()
+					break
+		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			for i in 2:
+				if _quit_choice_rect(i).has_point(event.position):
+					if i == 1:
+						quit_pressed.emit()
+					else:
+						_confirm_quit = false
+					accept_event()
+					queue_redraw()
+					break
 		return
 	if event is InputEventMouseMotion:
 		for i in actions.size():

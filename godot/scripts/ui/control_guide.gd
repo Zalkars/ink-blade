@@ -18,6 +18,7 @@ var _touch_id := -1
 var _touch_start := Vector2.ZERO
 var _touch_target := ""
 var _card := Rect2()
+var _layout_inputs_seen: Array = []
 var _time := 0.0
 
 func _ready() -> void:
@@ -42,7 +43,10 @@ func _make_button() -> Button:
 		style.draw_center = state != "focus"
 		style.border_color = RED if state == "focus" else INK
 		style.set_border_width_all(2)
-		style.set_corner_radius_all(3)
+		style.set_corner_radius_all(0)
+		style.shadow_color = Color(INK, 0.14)
+		style.shadow_size = 2
+		style.shadow_offset = Vector2(2, 2)
 		button.add_theme_stylebox_override(state, style)
 	button.add_theme_color_override("font_color", INK)
 	button.add_theme_color_override("font_hover_color", PAPER)
@@ -94,7 +98,8 @@ func _physics_process(delta: float) -> void:
 	_guard = maxf(0.0, _guard - delta)
 	_button.disabled = _guard > 0.0
 	_skip.disabled = _guard > 0.0
-	_layout()
+	if _layout_inputs() != _layout_inputs_seen:
+		_layout()
 	if _guard <= 0.0:
 		if CTL.back():
 			dismiss()
@@ -149,15 +154,32 @@ func target_radius() -> float:
 	return flow.mobile_controls.element_radius(action) + 12.0
 
 func _draw() -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(PAPER, 0.95)
-	style.border_color = Color(INK, 0.8)
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(4)
-	style.shadow_color = Color(INK, 0.16)
-	style.shadow_size = 6
-	draw_style_box(style, _card)
-	draw_rect(Rect2(_card.position + Vector2(0, 16), Vector2(4, 44)), RED)
+	InkR.init_static()
+	InkR.set_canvas(self)
+	InkR.begin_frame(_time)
+	# The guide card uses the same rough double frame and corner ticks as the pause panel.
+	InkR.srand(701)
+	InkR.save()
+	InkR.alpha_push(0.32)
+	InkR.fill_rect_color(_card.position.x + 7.0, _card.position.y + 8.0, _card.size.x, _card.size.y, INK, 1.0)
+	InkR.restore()
+	InkR.rect(_card.position.x, _card.position.y, _card.size.x, _card.size.y,
+		InkR.rgba(246, 237, 218, 250), INK, 2.4, 1.0, 1.1)
+	InkR.rect(_card.position.x + 6.0, _card.position.y + 6.0, _card.size.x - 12.0, _card.size.y - 12.0,
+		null, InkR.rgba(23, 19, 15, 46), 1.0, 1.0, 0.7)
+	var m := 12.0
+	for c in [
+		[_card.position.x + m, _card.position.y + m, 1.0, 1.0],
+		[_card.end.x - m, _card.position.y + m, -1.0, 1.0],
+		[_card.position.x + m, _card.end.y - m, 1.0, -1.0],
+		[_card.end.x - m, _card.end.y - m, -1.0, -1.0],
+	]:
+		InkR.line(c[0], c[1], c[0] + 12.0 * c[2], c[1], 1.4, InkR.rgba(23, 19, 15, 92), 1.0, 0.8)
+		InkR.line(c[0], c[1], c[0], c[1] + 12.0 * c[3], 1.4, InkR.rgba(23, 19, 15, 92), 1.0, 0.8)
+	InkR.line(_card.position.x + 28.0, _card.position.y + 64.0, _card.end.x - 28.0, _card.position.y + 64.0,
+		2.0, InkR.rgba(156, 33, 41, 155), 1.0, 1.0)
+	InkR.rect(_card.position.x + 1.0, _card.position.y + 16.0, 4.0, 44.0,
+		RED, null, 0.0, 1.0, 0.5, false)
 	draw_string(TITLE, _card.position + Vector2(22, 36), L10N.t("guide.title"), HORIZONTAL_ALIGNMENT_LEFT, _card.size.x - 136, 25, INK)
 	draw_string(TEXT, Vector2(_card.end.x - 100, _card.position.y + 35), L10N.t("guide.progress", [step + 1, ACTIONS.size()]), HORIZONTAL_ALIGNMENT_RIGHT, 78, 17, RED)
 	var action: String = ACTIONS[step]
@@ -196,6 +218,12 @@ func _consume_navigation() -> void:
 		CTL.consume(action)
 	CTL.clear_touch()
 
+func _layout_inputs() -> Array:
+	var inputs := [size, step, visible, _phone_layout(), _is_touch(), L10N.lang]
+	if _is_touch():
+		inputs.append_array([target_center(), target_radius()])
+	return inputs
+
 func _layout() -> void:
 	if _button == null:
 		return
@@ -220,6 +248,7 @@ func _layout() -> void:
 		button.add_theme_font_size_override("font_size", 26 if phone else 19)
 	_button.text = L10N.t("guide.play" if step == ACTIONS.size() - 1 else "guide.next")
 	_skip.text = L10N.t("guide.skip")
+	_layout_inputs_seen = _layout_inputs()
 	queue_redraw()
 
 func _hit_target(point: Vector2) -> String:

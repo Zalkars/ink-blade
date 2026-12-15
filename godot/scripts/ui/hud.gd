@@ -12,9 +12,14 @@ const RED := Color("#9c1f24")
 const PAPER := Color("#f1e6d0")
 const FAINT := Color(0.09, 0.07, 0.06, 0.5)
 
+## Пульс масок и шкала чернил не различимы выше 60 Гц, а на 120 Гц сборка
+## ~90 команд каждый кадр только съедает бюджет. Состояние читаем каждый
+## кадр, а перерисовку выпускаем не чаще 60 раз в секунду.
+const REDRAW_INTERVAL := 1.0 / 60.0
+
 var flow: Node
 var player: Player
-var boss: Keeper
+var boss
 var debug_on := false
 const DEBUG_HELP := 1
 const DEBUG_PERFORMANCE := 2
@@ -83,11 +88,13 @@ var _ink_shown := 0.0
 var _ink_spill := 0.0
 var _ink_spill_frac := 0.0
 var _ink_wave_t := -100.0
-var _vitals := Vector4i(-1, -1, -1, -1)
+var _vitals: Array = []
 var _boss_status := Vector3i(-1, -1, -1)
 var _screen_fx := Vector2.ZERO
 var _combo_visible := false
 var _was_debug_on := false
+var _redraw_wait := 0.0
+var _redraw_pending := false
 
 
 func _ready() -> void:
@@ -105,7 +112,6 @@ func _rebuild_hint() -> void:
 func _process(delta: float) -> void:
 	if not visible:
 		return
-	var ink_frame := int(_t * 10.0)
 	var animate := _hp_anim > 0.0 or (toast_t > 0.0 and toast_t <= 0.6)
 	var banner_time: float = _banner.t
 	var banner_length: float = _banner.max
@@ -121,10 +127,11 @@ func _process(delta: float) -> void:
 		toast_t = maxf(0.0, toast_t - delta)
 	if _banner.t > 0.0:
 		_banner.t = maxf(0.0, _banner.t - delta)
-	var vitals := Vector4i(-1, -1, -1, -1)
+	var vitals: Array = []
 	if is_instance_valid(player):
 		var dash := player.dash_ready()
-		vitals = Vector4i(player.hp, player.weapon_index, player.weapons.size(), 4 if dash >= 1.0 else ceili(dash * 3.0))
+		vitals = [player.hp, player.max_hp, player.heal_charges, player.weapon_index, player.weapons.size(),
+			4 if dash >= 1.0 else ceili(dash * 3.0)]
 		if player.ink != _ink_before:
 			if player.ink < _ink_before:
 				_ink_spill_frac = clampf(_ink_before / maxf(1.0, player.max_ink), 0.02, 1.0)
@@ -145,18 +152,23 @@ func _process(delta: float) -> void:
 		animate = animate or player.hp == 1
 	var boss_status := Vector3i(-1, -1, -1)
 	if is_instance_valid(boss) and boss.engaged and not boss.dead:
-		boss_status = Vector3i(boss.hp, boss.phase, int(boss.seal_open))
+		boss_status = Vector3i(boss.hp, boss.phase, int(_boss_open()))
 	var screen_fx := Vector2(InkFx.damage, InkFx.flash)
 	var combo_visible: bool = flow != null and flow.combo >= 2 and flow.combo_t > 0.0
-	if animate or int(_t * 10.0) != ink_frame or vitals != _vitals or boss_status != _boss_status \
+	if animate or vitals != _vitals or boss_status != _boss_status \
 		or screen_fx != _screen_fx or combo_visible or combo_visible != _combo_visible \
 		or debug_on or debug_all or debug_sections > 0 or debug_on != _was_debug_on:
-		queue_redraw()
+		_redraw_pending = true
 	_vitals = vitals
 	_boss_status = boss_status
 	_screen_fx = screen_fx
 	_combo_visible = combo_visible
 	_was_debug_on = debug_on
+	_redraw_wait -= delta
+	if _redraw_pending and _redraw_wait <= 0.0:
+		_redraw_pending = false
+		_redraw_wait = REDRAW_INTERVAL
+		queue_redraw()
 
 
 ## Короткое сообщение поверх игры: «получено оружие», важная находка.
@@ -183,7 +195,7 @@ func bind(p: Player) -> void:
 	queue_redraw()
 
 
-func bind_boss(b: Keeper) -> void:
+func bind_boss(b) -> void:
 	boss = b
 	queue_redraw()
 
@@ -198,16 +210,19 @@ func _draw() -> void:
 	InkR.save()
 	InkR.t_translate(-position.x, -position.y)
 	InkR.vignette_full(vp.x, vp.y)
+	# В оригинале виньетка кладётся дважды: один слой оставляет бумагу слишком
+	# ровной и светлой по краям. Второй проход возвращает глубину старого кадра.
+	InkR.vignette_full(vp.x, vp.y)
 	InkFx.draw_screen(vp.x, vp.y)
 	InkR.restore()
 
-	var boss_visible := boss != null and is_instance_valid(boss) and boss.engaged and not boss.dead
+	var boss_visible: bool = boss != null and is_instance_valid(boss) and boss.engaged and not boss.dead
 	if is_instance_valid(player):
-		# Quiet paper wash keeps the small ink marks legible over every backdrop.
-		InkR.rect(26, 20, 224, 151, InkR.rgba(246, 237, 218, 192), null, 0, 1.0, 2.2, false)
+		_draw_hud_panel()
 		_draw_masks()
 		_draw_ink_gauge()
 		_draw_dash_chevrons()
+		_draw_heal_charges()
 		_draw_weapon()
 
 	if boss_visible:
@@ -232,9 +247,49 @@ func _draw() -> void:
 			HORIZONTAL_ALIGNMENT_CENTER, button.size.x - 16, 17, Color("#f1e6d0"))
 
 
+## Бумажная подложка HUD: рваный край, внутренняя линейка и угловые засечки,
+## как на заставке первой версии. Печать «Ч» возвращает ручную подпись панели.
+func _draw_hud_panel() -> void:
+	var x := 26.0
+	var y := 20.0
+	var w := 224.0
+	var h := 151.0
+	InkR.srand(305)
+	var panel: Array = [
+		Vector2(x + 4.0, y + 3.0), Vector2(x + w * 0.22, y),
+		Vector2(x + w * 0.55, y + 2.0), Vector2(x + w - 3.0, y + 1.0),
+		Vector2(x + w, y + 8.0), Vector2(x + w - 2.0, y + h - 9.0),
+		Vector2(x + w - 7.0, y + h), Vector2(x + w * 0.64, y + h - 2.0),
+		Vector2(x + w * 0.34, y + h), Vector2(x + 3.0, y + h - 4.0),
+		Vector2(x, y + h * 0.62), Vector2(x + 1.0, y + 9.0),
+	]
+	InkR.fill_poly(panel, InkR.rgba(246, 237, 218, 255), 0.84, 1.2)
+	InkR.poly(panel, 1.3, InkR.rgba(23, 19, 15, 96), 1.0, 0.9, true)
+	InkR.rect(x + 6.0, y + 6.0, w - 12.0, h - 12.0, null, InkR.rgba(23, 19, 15, 38),
+		1.0, 1.0, 0.8, true)
+	var m := 12.0
+	for c in [
+		[x + m, y + m, 1.0, 1.0], [x + w - m, y + m, -1.0, 1.0],
+		[x + m, y + h - m, 1.0, -1.0], [x + w - m, y + h - m, -1.0, -1.0],
+	]:
+		InkR.line(c[0], c[1], c[0] + 9.0 * c[2], c[1], 1.2,
+			InkR.rgba(23, 19, 15, 92), 1.0, 0.8)
+		InkR.line(c[0], c[1], c[0], c[1] + 9.0 * c[3], 1.2,
+			InkR.rgba(23, 19, 15, 92), 1.0, 0.8)
+	# Маленькая красная печать в правом нижнем углу, не мешает каплям лечения.
+	var sx := x + w - 12.0
+	var sy := y + h - 12.0
+	InkR.circle(sx, sy, 8.0, null, InkR.rgba(156, 33, 41, 172), 1.3, 1.0, 0.6, 14)
+	InkR.text(L10N.t("PANEL_SEAL"), sx, sy + 3.5, 9.0, InkR.F_DISPLAY, InkR.A_CENTER,
+		InkR.RED, 0.82, 0.5)
+
+
 func _draw_masks() -> void:
-	for i in player.MAX_HP:
-		var px := 56.0 + float(i) * 34.0
+	# Новые сердца сжимают ряд: восемь масок помещаются в ту же бумажную подложку.
+	var count := player.max_hp
+	var gap := minf(34.0, 176.0 / float(maxi(1, count - 1)))
+	for i in count:
+		var px := 56.0 + float(i) * gap
 		var py := 44.0
 		var alive := i < player.hp
 		var last := alive and player.hp == 1
@@ -244,17 +299,20 @@ func _draw_masks() -> void:
 			if _hp_anim > 0.0:
 				pulse += sin(_hp_anim * PI / 0.55) * 0.1
 			InkR.blob(px, py, 11.0 * pulse, InkR.RED, InkR.INK, 2.0, 1.0, 0.8, 9, 0.1)
-			InkR.circle(px - 5.5, py - 4.0, 2.1, InkR.CREAM, null, 2.0, 0.85, 0.2, 10, false)
-			InkR.circle(px + 4.5, py - 4.5, 2.1, InkR.CREAM, null, 2.0, 0.85, 0.2, 10, false)
-			InkR.line(px - 4.0, py + 4.0, px + 4.0, py + 4.0, 1.6, InkR.RED_DARK, 0.8, 1.0)
+			# Two cream eyes and a short mouth: the original masks read as faces
+			# and carried more personality than a single seal tick.
+			InkR.blob(px - 3.8, py - 1.6, 1.7, InkR.CREAM, null, 1.0, 0.86, 0.2, 8, 0.08, false)
+			InkR.blob(px + 3.6, py - 2.0, 1.5, InkR.CREAM, null, 1.0, 0.86, 0.2, 8, 0.08, false)
+			InkR.line(px - 2.8, py + 4.2, px + 3.2, py + 4.7, 1.2, InkR.RED_DARK, 0.7, 0.4)
 		else:
 			InkR.blob(px, py, 11.0, null, InkR.rgba(23, 19, 15, 89), 1.5, 1.0, 0.8, 9, 0.1)
 			InkR.line(px - 6.0, py - 6.0, px + 2.0, py + 2.0, 1.1, InkR.rgba(23, 19, 15, 71), 1.0, 1.0)
 			InkR.line(px + 4.0, py - 5.0, px + 1.0, py + 1.0, 1.0, InkR.rgba(23, 19, 15, 56), 1.0, 1.0)
 		if _hp_anim > 0.0 and i >= player.hp and i < _lost_from:
 			var progress := 1.0 - _hp_anim / 0.55
-			var gx := px + sin(progress * 5.0) * 7.0
-			var gy := py - progress * 24.0
+			# Lost masks sink out of the row instead of crossing neighbouring slots.
+			var gx := px + sin(progress * 4.0) * 3.0
+			var gy := py + progress * 20.0
 			InkR.blob(gx, gy, 11.0 * (1.0 - progress * 0.45), InkR.RED, InkR.INK, 1.6, 1.0 - progress, 0.8, 9, 0.1)
 
 
@@ -288,10 +346,10 @@ func _draw_ink_gauge() -> void:
 	InkR.rect(x, y, w, h, null, InkR.RED if ready else InkR.rgba(23, 19, 15, 170),
 		2.2 if ready else 1.6, 1.0, 0.5)
 
-	InkR.text(L10N.t("HUD_INK"), x, y - 7.0, 10.0, InkR.F_DISPLAY, InkR.A_LEFT,
-		InkR.INK, 0.55 if ready else 0.42, 2.2)
-	InkR.text("%d/%d" % [roundi(target), roundi(max_value)], x + w, y - 7.0, 10.0,
-		InkR.F_DISPLAY, InkR.A_RIGHT, InkR.INK, 0.42, 0.5)
+	InkR.text(L10N.t("HUD_INK"), x, y - 7.0, 12.0, InkR.F_DISPLAY, InkR.A_LEFT,
+		InkR.INK, 0.72 if ready else 0.6, 2.2)
+	InkR.text("%d/%d" % [roundi(target), roundi(max_value)], x + w, y - 7.0, 12.0,
+		InkR.F_DISPLAY, InkR.A_RIGHT, InkR.INK, 0.6, 0.5)
 
 	# Капля отрывается от уровня, который был до урона, и падает вниз.
 	if _ink_spill > 0.0:
@@ -327,6 +385,24 @@ static func ink_bar_points(fill: float, phase: float, x := 56.0, y := 94.0, w :=
 	return points
 
 
+## Заряды лечения: чернильные капли справа от рывка. Пустая капля — привал впереди.
+func _draw_heal_charges() -> void:
+	var total := maxi(1, Difficulty.heal_charges)
+	var y := 143.0
+	InkR.srand(330)
+	for i in total:
+		var x := 232.0 - float(total - 1 - i) * 17.0
+		var full := i < player.heal_charges
+		var drop: Array = [Vector2(x, y - 9.0), Vector2(x + 6.0, y + 1.0), Vector2(x + 5.0, y + 7.0),
+			Vector2(x, y + 9.5), Vector2(x - 5.0, y + 7.0), Vector2(x - 6.0, y + 1.0)]
+		if full:
+			InkR.fill_poly(drop, InkR.INK, 0.92, 0.35, true, InkR.INK, 1.6)
+			InkR.line(x - 2.2, y + 1.0, x - 1.6, y + 5.0, 1.4, InkR.CREAM, 0.6, 0.2)
+		else:
+			InkR.poly(drop, 1.4, InkR.rgba(23, 19, 15, 90), 0.8, 0.35, true)
+	InkR.text(L10N.t("HUD_HEAL"), 218.0, 162.0, 10.0, InkR.F_DISPLAY, InkR.A_RIGHT, InkR.INK, 0.62, 2.0)
+
+
 func _draw_dash_chevrons() -> void:
 	var x := 38.0
 	var y := 143.0
@@ -344,7 +420,7 @@ func _draw_dash_chevrons() -> void:
 		InkR.poly(tri, 2.6, col, al, 0.5)
 		if not ready and float(i) / 3.0 < ready_val:
 			InkR.poly(tri, 2.6, InkR.rgba(156, 33, 41, 160), 1.0, 0.4)
-	InkR.text(L10N.t("HUD_DASH"), x + 4.0, y + 19.0, 9.0, InkR.F_DISPLAY, InkR.A_LEFT, InkR.INK, 0.4, 2.0)
+	InkR.text(L10N.t("HUD_DASH"), x + 4.0, y + 19.0, 10.0, InkR.F_DISPLAY, InkR.A_LEFT, InkR.INK, 0.62, 2.0)
 
 
 func _draw_combo(cy: float) -> void:
@@ -368,10 +444,46 @@ func _draw_banner() -> void:
 	var max_w := maxf(320.0, size.x - 240.0)
 	if tw > max_w:
 		ts = maxf(22.0, ts * max_w / tw)
+		tw = InkR.measure_text(String(_banner.title), ts, 3.0, InkR.F_TITLE)
+	# Torn paper cartouche keeps the banner legible over the sun, ridges and
+	# boss arena. An opaque irregular edge prevents the old rectangular patch
+	# from showing through the sun as a pink block.
+	var sub_text := String(_banner.sub)
+	var sw := InkR.measure_text(sub_text, 16.0, 0.0, InkR.F_HAND) if not sub_text.is_empty() else 0.0
+	var plate_w := clampf(maxf(tw, sw) + 76.0, 300.0, size.x - 40.0)
+	var plate_top := 232.0 - ts * 0.92 - 16.0
+	var plate_bottom := 288.0 if not sub_text.is_empty() else 258.0
+	var plate_x := cx - plate_w * 0.5
+	var plate: Array = [
+		Vector2(plate_x + 4.0, plate_top + 3.0),
+		Vector2(plate_x + plate_w * 0.24, plate_top),
+		Vector2(plate_x + plate_w * 0.52, plate_top + 2.0),
+		Vector2(plate_x + plate_w - 3.0, plate_top + 1.0),
+		Vector2(plate_x + plate_w, plate_top + 7.0),
+		Vector2(plate_x + plate_w - 2.0, plate_bottom - 8.0),
+		Vector2(plate_x + plate_w - 7.0, plate_bottom),
+		Vector2(plate_x + plate_w * 0.67, plate_bottom - 2.0),
+		Vector2(plate_x + plate_w * 0.43, plate_bottom),
+		Vector2(plate_x + plate_w * 0.18, plate_bottom - 1.0),
+		Vector2(plate_x + 2.0, plate_bottom - 5.0),
+		Vector2(plate_x, plate_top + 9.0),
+	]
+	InkR.srand(700)
+	InkR.save()
+	InkR.t_translate(4.0, 5.0)
+	InkR.fill_poly(plate, InkR.rgba(23, 19, 15, 255), 0.17 * a, 1.2)
+	InkR.restore()
+	# Keep the paper opaque while the banner fades in. A translucent cartouche
+	# turned the sun behind it into a red rectangle for the first half-second.
+	InkR.fill_poly(plate, InkR.rgba(246, 237, 218, 255), 0.97, 1.1)
+	InkR.poly(plate, 1.7, InkR.rgba(23, 19, 15, 138), maxf(0.72, a), 0.9, true)
+	InkR.line(plate_x + 20.0, plate_top + 13.0, plate_x + 54.0, plate_top + 12.0,
+		1.1, InkR.rgba(23, 19, 15, 58), a, 0.8)
 	InkR.text(String(_banner.title), cx, 232.0, ts, InkR.F_TITLE, InkR.A_CENTER, InkR.INK, a, 3.0, 2.0)
-	InkR.line(cx - 160.0, 248.0, cx + 160.0, 248.0, 2.5, InkR.RED, a, 1.4)
-	if not String(_banner.sub).is_empty():
-		InkR.text(String(_banner.sub), cx, 274.0, 16.0, InkR.F_HAND, InkR.A_CENTER, InkR.INK, a * 0.72)
+	var rule := minf(300.0, plate_w - 48.0)
+	InkR.line(cx - rule * 0.5, 250.0, cx + rule * 0.5, 250.0, 2.4, InkR.RED, a, 1.4)
+	if not sub_text.is_empty():
+		InkR.text(sub_text, cx, 276.0, 16.0, InkR.F_HAND, InkR.A_CENTER, InkR.INK, a * 0.82)
 
 
 ## Текущее оружие справа сверху: имя и точки-переключатели.
@@ -381,7 +493,7 @@ func _draw_weapon() -> void:
 		return
 	var right := size.x - (140.0 if CTL.touch_enabled else 40.0)
 	draw_string(FONT_TEXT, Vector2(right - 340.0, 36.0), L10N.t("ui.hud.weapon"),
-		HORIZONTAL_ALIGNMENT_RIGHT, 340.0, 11, FAINT)
+		HORIZONTAL_ALIGNMENT_RIGHT, 340.0, 12, Color(INK, 0.62))
 	draw_string(FONT_BOLD, Vector2(right - 340.0, 62.0), wname,
 		HORIZONTAL_ALIGNMENT_RIGHT, 340.0, 18, Color(INK, 0.82))
 	var count: int = player.weapons.size()
@@ -390,39 +502,75 @@ func _draw_weapon() -> void:
 		draw_circle(c, 4.0, RED if i == player.weapon_index else Color(INK, 0.22))
 
 
-## Полоса босса: имя, здоровье, фаза и состояние печати.
+## Смотритель открывает ядро на окно, Хранитель — печать. Полоса читает оба.
+func _boss_open() -> bool:
+	return boss.core_open if boss is Warden else boss.seal_open
+
+
+func _boss_name_key() -> String:
+	return "entity.warden.name" if boss is Warden else "entity.keeper.name"
+
+
+func _boss_open_key() -> String:
+	return "ui.hud.boss.core_open" if boss is Warden else "ui.hud.boss.seal_open"
+
+
+## Полоса босса: имя, здоровье, фаза и состояние печати или ядра.
 func _draw_boss() -> void:
 	var w := minf(560.0, size.x - 420.0)
 	if w < 260.0:
 		w = minf(420.0, size.x - 80.0)
 	var x := (size.x - w) * 0.5
 	var y := 18.0
-	draw_string(FONT_BOLD, Vector2(x, y + 2.0), L10N.t("entity.keeper.name"),
+	draw_string(FONT_BOLD, Vector2(x, y + 2.0), L10N.t(_boss_name_key()),
 		HORIZONTAL_ALIGNMENT_CENTER, w, 15, Color(INK, 0.85))
 	InkR.srand(410)
 	InkR.rect(x, y + 10.0, w, 10.0, InkR.rgba(23, 19, 15, 36), InkR.rgba(23, 19, 15, 130), 1.4, 1.0, 0.5)
 	var frac := clampf(float(boss.hp) / float(maxi(1, boss.max_hp)), 0.0, 1.0)
-	if frac > 0.0:
-		draw_rect(Rect2(x, y + 10.0, w * frac, 10.0), RED)
-	draw_line(Vector2(x + w * 0.5, y + 8.0), Vector2(x + w * 0.5, y + 22.0),
-		Color(PAPER, 0.85), 2.0)
-	draw_string(FONT_TEXT, Vector2(x + w + 10.0, y + 19.0),
+	if w * frac > 3.0:
+		InkR.srand(411)
+		InkR.fill_poly([
+			Vector2(x + 1.5, y + 11.5), Vector2(x + w * frac - 1.5, y + 11.5),
+			Vector2(x + w * frac - 1.5, y + 18.5), Vector2(x + 1.5, y + 18.5),
+		], RED, 1.0, 0.35)
+	InkR.line(x + w * 0.5, y + 8.0, x + w * 0.5, y + 22.0, 2.0, Color(PAPER, 0.85), 1.0, 0.4)
+	# Keep the phase inside the bar's width. The old label started at x+w+10
+	# and ran off the screen as soon as the bar switched to its narrow layout.
+	draw_string(FONT_TEXT, Vector2(x, y + 2.0),
 		L10N.t("ui.hud.boss.phase", [boss.phase]),
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 11, FAINT)
-	if boss.seal_open:
-		draw_string(FONT_BOLD, Vector2(x, y + 36.0), L10N.t("ui.hud.boss.seal_open"),
+		HORIZONTAL_ALIGNMENT_RIGHT, w, 11, Color(INK, 0.66))
+	if _boss_open():
+		draw_string(FONT_BOLD, Vector2(x, y + 36.0), L10N.t(_boss_open_key()),
 			HORIZONTAL_ALIGNMENT_CENTER, w, 11, RED)
 
 
 func _draw_toast(y: float) -> void:
 	var a := clampf(toast_t / 0.6, 0.0, 1.0)
-	var w := minf(540.0, size.x - 80.0)
+	var font_size := 16
+	var max_w := minf(560.0, size.x - 80.0)
+	var text_w := FONT_BOLD.get_string_size(toast, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	if text_w > max_w - 52.0:
+		font_size = maxi(12, int(floor(font_size * (max_w - 52.0) / maxf(1.0, text_w))))
+		text_w = FONT_BOLD.get_string_size(toast, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var w := clampf(text_w + 56.0, 260.0, max_w)
 	var x := (size.x - w) * 0.5
+	var plate: Array = [
+		Vector2(x + 3.0, y + 2.0), Vector2(x + w * 0.3, y),
+		Vector2(x + w * 0.62, y + 2.0), Vector2(x + w - 3.0, y + 1.0),
+		Vector2(x + w, y + 6.0), Vector2(x + w - 2.0, y + 38.0),
+		Vector2(x + w - 8.0, y + 44.0), Vector2(x + w * 0.55, y + 42.0),
+		Vector2(x + 8.0, y + 44.0), Vector2(x, y + 38.0), Vector2(x + 1.0, y + 7.0),
+	]
 	InkR.srand(420)
-	InkR.rect(x, y, w, 40.0, InkR.rgba(246, 237, 218, int(235 * a)), InkR.rgba(23, 19, 15, int(180 * a)), 1.6, a, 0.7)
-	draw_rect(Rect2(x + 2.0, y + 2.0, w - 4.0, 2.5), Color(RED, a))
-	draw_string(FONT_BOLD, Vector2(x, y + 27.0), toast,
-		HORIZONTAL_ALIGNMENT_CENTER, w, 16, Color(INK, 0.92 * a))
+	InkR.save()
+	InkR.t_translate(3.0, 4.0)
+	InkR.fill_poly(plate, InkR.rgba(23, 19, 15, 255), 0.16 * a, 1.0)
+	InkR.restore()
+	InkR.fill_poly(plate, InkR.rgba(246, 237, 218, 255), 0.96, 0.9)
+	InkR.poly(plate, 1.4, InkR.rgba(23, 19, 15, 130), maxf(0.7, a), 0.7, true)
+	InkR.line(x + 12.0, y + 4.0, x + w - 12.0, y + 4.0, 2.0, InkR.RED, a, 1.2)
+	draw_string(FONT_BOLD, Vector2(x, y + 30.0), toast,
+		HORIZONTAL_ALIGNMENT_CENTER, w, font_size, Color(INK, 0.92 * a))
 
 
 func _draw_debug() -> void:

@@ -120,8 +120,8 @@ class _InkPanelFrame extends Control:
 			2.0, InkR.rgba(156, 33, 41, 155), 1.0, 1.0)
 		InkR.save()
 		InkR.alpha_push(0.68)
-		InkR.circle(r.end.x - 26.0, r.end.y - 26.0, 11.0, null, RED, 1.6, 1.0, 0.7, 10)
-		InkR.text(L10N.t("PANEL_SEAL"), r.end.x - 26.0, r.end.y - 21.0, 12.0, InkR.F_DISPLAY, InkR.A_CENTER, RED)
+		InkR.circle(r.end.x - 26.0, r.position.y + 26.0, 11.0, null, RED, 1.6, 1.0, 0.7, 10)
+		InkR.text(L10N.t("PANEL_SEAL"), r.end.x - 26.0, r.position.y + 31.0, 12.0, InkR.F_DISPLAY, InkR.A_CENTER, RED)
 		InkR.restore()
 
 
@@ -174,28 +174,31 @@ func _build_theme() -> Theme:
 	btn_normal.bg_color = CREAM
 	btn_normal.border_color = Color(INK, 0.7)
 	btn_normal.set_border_width_all(2)
-	btn_normal.set_corner_radius_all(2)
+	btn_normal.set_corner_radius_all(0)
 	btn_normal.set_content_margin_all(9)
+	btn_normal.shadow_color = Color(INK, 0.12)
+	btn_normal.shadow_size = 2
+	btn_normal.shadow_offset = Vector2(2, 2)
 
 	var btn_hover := StyleBoxFlat.new()
 	btn_hover.bg_color = Color("#eadbbf")
 	btn_hover.border_color = RED
 	btn_hover.set_border_width_all(2)
-	btn_hover.set_corner_radius_all(2)
+	btn_hover.set_corner_radius_all(0)
 	btn_hover.set_content_margin_all(9)
 
 	var btn_pressed := StyleBoxFlat.new()
 	btn_pressed.bg_color = RED
 	btn_pressed.border_color = INK
 	btn_pressed.set_border_width_all(2)
-	btn_pressed.set_corner_radius_all(2)
+	btn_pressed.set_corner_radius_all(0)
 	btn_pressed.set_content_margin_all(9)
 
 	var btn_focus := StyleBoxFlat.new()
 	btn_focus.draw_center = false
 	btn_focus.border_color = RED
 	btn_focus.set_border_width_all(2)
-	btn_focus.set_corner_radius_all(2)
+	btn_focus.set_corner_radius_all(0)
 
 	for kind in ["Button", "OptionButton", "CheckButton"]:
 		t.set_stylebox("normal", kind, btn_normal)
@@ -270,6 +273,8 @@ func _ready() -> void:
 	panel.offset_top = 20
 	panel.offset_bottom = -20
 	_frame_layer.target = panel
+	panel.resized.connect(_frame_layer.queue_redraw)
+	panel.visibility_changed.connect(_frame_layer.queue_redraw)
 
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 10)
@@ -328,7 +333,13 @@ func page(label: String) -> VBoxContainer:
 	var column := VBoxContainer.new()
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation", 8)
-	scroll.add_child(column)
+	var margin := MarginContainer.new()
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.add_theme_constant_override("margin_bottom", 18)
+	margin.add_theme_constant_override("margin_left", 2)
+	margin.add_theme_constant_override("margin_right", 2)
+	scroll.add_child(margin)
+	margin.add_child(column)
 	return column
 
 
@@ -537,7 +548,6 @@ func _process(delta: float) -> void:
 		if capture_time <= 0:
 			_end_capture()
 			status.text = trc("timeout")
-	_frame_layer.queue_redraw()
 
 
 func _first_focusable(node: Node) -> Control:
@@ -561,11 +571,13 @@ func _reset_page() -> void:
 		3:
 			Difficulty.reset()
 			flow.shake_enabled = true
+			flow.flash_enabled = true
 			flow.master_volume = 0.8
 			CTL.vibration_enabled = true
 			SND.set_muted(false)
 			flow.vsync_enabled = true
-			flow.frame_rate = 60
+			flow.frame_rate = 120
+			flow.frame_rate_explicit = false
 			flow.resolution_index = 0
 			flow.save_preferences()
 		2:
@@ -614,6 +626,7 @@ func finish_editor(save: bool) -> void:
 	panel.visible = true
 	get_node("Background").visible = true
 	_frame_layer.visible = true
+	_frame_layer.queue_redraw()
 	if save:
 		_save()
 	pages.get_tab_bar().grab_focus()
@@ -729,6 +742,12 @@ func _build_general() -> void:
 		flow.camera.offset = Vector2.ZERO
 		flow.camera.rotation = 0
 		flow.save_preferences())
+	toggle(column, "flash", flow.flash_enabled, func(v: bool):
+		flow.flash_enabled = v
+		InkFx.flash_enabled = v
+		InkFx.flash = 0.0
+		InkFx.damage = 0.0
+		flow.save_preferences())
 	toggle(column, "vibration", CTL.vibration_enabled, func(v: bool):
 		CTL.vibration_enabled = v
 		flow.save_preferences())
@@ -738,7 +757,7 @@ func _build_general() -> void:
 	language.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var codes := L10N.languages()
 	for code in codes:
-		language.add_item(code.to_upper())
+		language.add_item(L10N.lang_name(code))
 	language.selected = codes.find(L10N.lang)
 	line.add_child(language)
 	language.item_selected.connect(func(i: int):
@@ -756,6 +775,7 @@ func _build_general() -> void:
 	rate_line.add_child(rate)
 	rate.item_selected.connect(func(i: int):
 		flow.frame_rate = rate.get_item_id(i)
+		flow.frame_rate_explicit = true
 		flow.save_preferences())
 	if not OS.has_feature("mobile"):
 		toggle(column, "fullscreen", DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN], func(_v: bool): flow._toggle_fullscreen())
@@ -793,3 +813,4 @@ func _relabel() -> void:
 	var footer := panel.get_child(0).get_child(3)
 	footer.get_child(0).text = trc("reset")
 	footer.get_child(1).text = trc("back")
+	_frame_layer.queue_redraw()

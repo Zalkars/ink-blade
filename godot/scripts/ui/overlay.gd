@@ -30,11 +30,14 @@ var _slots_open := false
 var _confirm_restart := false
 var _restart_sub := ""
 var _death_t := 0.0
+var _seen_touch := false
+var _seen_lang := ""
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	InkR.init_static()
+	resized.connect(queue_redraw)
 	visible = false
 
 
@@ -50,17 +53,25 @@ func open(m: int, subtitle: String = "") -> void:
 	match m:
 		Mode.PAUSE:
 			heading = L10N.t("ui.pause.title")
-			_set_items([
+			var rows := [
 				["resume", "ui.pause.resume"],
 				["slots", "ui.pause.slots"],
 				["settings", "MENU_SETTINGS"],
-				["debug", "debug.title"],
-				["restart", "ui.pause.restart"],
-				["menu", "ui.pause.menu"],
-			])
+			]
+			if _debug_entry_visible():
+				rows.append(["debug", "debug.title"])
+			rows.append_array([["restart", "ui.pause.restart"], ["menu", "ui.pause.menu"]])
+			_set_items(rows)
 			if flow != null and flow.is_testing_level():
-				_set_items([["resume", "ui.pause.resume"], ["editor_return", "editor.return"],
-					["settings", "MENU_SETTINGS"], ["debug", "debug.title"], ["restart", "ui.pause.restart"]])
+				var test_rows := [
+					["resume", "ui.pause.resume"],
+					["editor_return", "editor.return"],
+					["settings", "MENU_SETTINGS"],
+				]
+				if _debug_entry_visible():
+					test_rows.append(["debug", "debug.title"])
+				test_rows.append(["restart", "ui.pause.restart"])
+				_set_items(test_rows)
 			elif flow != null and flow.is_custom_route():
 				_set_items([["resume", "ui.pause.resume"], ["settings", "MENU_SETTINGS"], ["restart", "ui.pause.restart"],
 					["menu", "editor.route_leave"]])
@@ -89,6 +100,14 @@ func open(m: int, subtitle: String = "") -> void:
 				labels.push_front(L10N.t("ui.chapter.next"))
 	visible = true
 	queue_redraw()
+
+
+## The debug panel is a developer tool: keep it out of the release pause menu
+## until the player has actually enabled a debug overlay.
+func _debug_entry_visible() -> bool:
+	if flow == null or not is_instance_valid(flow.hud):
+		return false
+	return flow.hud.debug_on or flow.hud.debug_all or flow.hud.debug_sections > 0
 
 
 func _open_save_slots() -> void:
@@ -153,14 +172,20 @@ func _physics_process(delta: float) -> void:
 		return
 	if mode == Mode.DEAD:
 		_death_t += delta
+		queue_redraw()
+	elif CTL.touch_enabled != _seen_touch or L10N.lang != _seen_lang:
+		_seen_touch = CTL.touch_enabled
+		_seen_lang = L10N.lang
+		queue_redraw()
 	if input_guard > 0:
 		input_guard = maxf(0.0, input_guard - delta)
-		queue_redraw()
 		return
 	if CTL.pressed("down"):
 		selected = (selected + 1) % actions.size()
+		queue_redraw()
 	if CTL.pressed("up"):
 		selected = (selected + actions.size() - 1) % actions.size()
+		queue_redraw()
 	if mode == Mode.PAUSE and CTL.back():
 		if handle_back():
 			return
@@ -169,7 +194,6 @@ func _physics_process(delta: float) -> void:
 	if CTL.confirm():
 		activate(selected)
 		return
-	queue_redraw()
 
 
 func activate(i: int) -> void:
@@ -209,7 +233,8 @@ func _panel_rect() -> Rect2:
 		return Rect2((size.x - w) * 0.5, (size.y - h) * 0.5, w, h)
 	var w := minf(560.0 if _slots_open else 480.0, size.x - 80.0)
 	var h := 196.0 + float(labels.size()) * 52.0 + 56.0
-	return Rect2((size.x - w) * 0.5, (size.y - h) * 0.5 - 6.0, w, h)
+	var top := clampf((size.y - h) * 0.5 - 6.0, 14.0, maxf(14.0, size.y - h - 14.0))
+	return Rect2((size.x - w) * 0.5, top, w, h)
 
 
 func _touch_row_height() -> float:
@@ -355,9 +380,9 @@ func _draw_dead(vp: Vector2) -> void:
 	InkR.text(heading, cx, 258.0, 42.0, InkR.F_TITLE, InkR.A_CENTER, CREAM, reveal, 0.0, 2.0)
 	InkR.line(cx - 240.0, 280.0, cx + 240.0, 280.0, 3.0, RED, reveal, 1.8)
 	if not sub.is_empty():
-		InkR.text(sub, cx, 312.0, 18.0, InkR.F_HAND, InkR.A_CENTER, CREAM, 0.62 * reveal)
+		InkR.text(sub, cx, 312.0, 18.0, InkR.F_HAND, InkR.A_CENTER, CREAM, 0.78 * reveal)
 	if not stats.is_empty():
-		InkR.text(stats, cx, 354.0, 13.0, InkR.F_DISPLAY, InkR.A_CENTER, CREAM, 0.66 * reveal, 1.0)
+		InkR.text(stats, cx, 354.0, 14.0, InkR.F_DISPLAY, InkR.A_CENTER, CREAM, 0.85 * reveal, 1.0)
 
 	for i in labels.size():
 		var r := item_rect(i)
@@ -371,7 +396,7 @@ func _draw_dead(vp: Vector2) -> void:
 		draw_string(FONT_BOLD, Vector2(r.position.x, baseline), labels[i],
 			HORIZONTAL_ALIGNMENT_CENTER, r.size.x, font_size, Color(CREAM, reveal))
 
-	InkR.text(L10N.t("DEATH_TAGLINE"), cx, size.y - 48.0, 14.0, InkR.F_HAND, InkR.A_CENTER, CREAM, 0.45 * reveal)
+	InkR.text(L10N.t("DEATH_TAGLINE"), cx, size.y - 48.0, 15.0, InkR.F_HAND, InkR.A_CENTER, CREAM, 0.72 * reveal)
 
 
 func _gui_input(event: InputEvent) -> void:

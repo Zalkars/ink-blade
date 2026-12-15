@@ -29,6 +29,8 @@ static var shake := 0.0
 static var shake_rot := 0.0
 static var flash := 0.0
 static var damage := 0.0
+## Accessibility: screen flashes and the red damage wash can be disabled in Settings.
+static var flash_enabled := true
 static var t := 0.0
 static var flash_color: Color = InkR.CREAM
 static var particle_atlas: Texture2D
@@ -283,10 +285,11 @@ static func ghost_trail(x: float, y: float, w: float, h: float, facing: int, lif
 		"life": life, "max": life, "color": InkR.RED,
 	})
 
-static func slash(x: float, y: float, a0: float, a1: float, r: float, w0: float, w1: float, life: float, color2: Color) -> void:
+static func slash(x: float, y: float, a0: float, a1: float, r: float, w0: float, w1: float,
+		life: float, color2: Color, strength := 1.0) -> void:
 	slashes.append({
 		"x": x, "y": y, "a0": a0, "a1": a1, "r": r, "w0": w0, "w1": w1,
-		"life": life, "max": life, "color": color2,
+		"life": life, "max": life, "color": color2, "strength": strength,
 	})
 
 static func text_fx(x: float, y: float, s: String, size := 20.0, color2 = null, hand := true, life := 0.7, vy := -70.0) -> void:
@@ -403,7 +406,7 @@ static func draw_front(view := Rect2(), atlas: Texture2D = null) -> void:
 		var grow: float = 1.0 - pow(1.0 - k4, 3.0)
 		var a0: float = sl.a0
 		var a1: float = lerpf(sl.a0, sl.a1, minf(1.0, grow * 1.35))
-		var alpha: float = (1.0 - k4) * 0.9
+		var alpha: float = (1.0 - k4) * 0.9 * float(sl.get("strength", 1.0))
 		InkR.srand(int(sl.x * 3 + sl.y * 7))
 		InkR.taper_arc(sl.x, sl.y, sl.r - 4 + grow * 8, a0, a1,
 			sl.w0 * (1 - k4 * 0.5), sl.w1, InkR.INK, alpha * 0.55, 1.4)
@@ -423,10 +426,12 @@ static func draw_front(view := Rect2(), atlas: Texture2D = null) -> void:
 			t4.color, minf(1.0, k5 * 2.0), 0.0, 1.0)
 
 static func draw_screen(w: float, h: float) -> void:
+	if not flash_enabled:
+		return
 	if damage > 0.0:
-		var tint := InkR.rgba(140, 20, 30, int(clampf(0.5 * damage, 0.0, 1.0) * 255.0))
+		var tint := InkR.rgba(140, 20, 30, int(clampf(0.38 * damage, 0.0, 1.0) * 255.0))
 		InkR._cv.draw_texture_rect(InkR.tex_radial_edge, Rect2(0, 0, w, h), false, tint)
 	if flash > 0.0:
 		InkR.save()
-		InkR.fill_rect_color(0, 0, w, h, flash_color, minf(0.8, flash))
+		InkR.fill_rect_color(0, 0, w, h, flash_color, minf(0.55, flash))
 		InkR.restore()

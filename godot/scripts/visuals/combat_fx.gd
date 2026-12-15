@@ -37,16 +37,58 @@ var deposits_last_tick := 0
 func _ready() -> void:
 	_rng.randomize()
 
-## Local white cues stay readable with particles and screen flashes disabled.
+## Local cream cue stays readable with particles and screen flashes disabled.
+## A four-point ink star, not a medical cross: it never reads as UI or a plus.
 static func parry_glint(canvas: Node2D, point: Vector2) -> void:
-	canvas.draw_circle(point, 9.0, INK)
-	canvas.draw_line(point - Vector2(12, 0), point + Vector2(12, 0), Color.WHITE, 3.0, true)
-	canvas.draw_line(point - Vector2(0, 12), point + Vector2(0, 12), Color.WHITE, 3.0, true)
-	canvas.draw_circle(point, 3.5, Color.WHITE)
+	var t := Time.get_ticks_msec() / 1000.0
+	var pulse := 0.5 + 0.5 * sin(t * 15.0)
+	var long_r := 7.0 + pulse * 0.9
+	var short_r := 2.1 + pulse * 0.35
+	canvas.draw_circle(point, 3.2, Color(INK, 0.30))
+	var star := PackedVector2Array([
+		point + Vector2(0.0, -long_r), point + Vector2(short_r, -short_r * 0.45),
+		point + Vector2(long_r * 0.82, 0.0), point + Vector2(short_r, short_r * 0.45),
+		point + Vector2(0.0, long_r * 0.88), point + Vector2(-short_r, short_r * 0.45),
+		point + Vector2(-long_r * 0.82, 0.0), point + Vector2(-short_r, -short_r * 0.45),
+	])
+	# A dark under-star frames the cream points on pale paper, where a cream-only
+	# glint collapsed into a dot; on dark ink the underlay disappears.
+	var under := PackedVector2Array()
+	for i in star.size():
+		under.append(point + (star[i] - point) * 1.24)
+	canvas.draw_colored_polygon(under, Color(INK, 0.30))
+	canvas.draw_colored_polygon(star, Color("#f7f0df"))
+	star.append(star[0])
+	canvas.draw_polyline(star, INK, 1.2, true)
+	canvas.draw_circle(point, 1.8, RED)
+	# One spark fleck rotates around the star, so the cue has motion as well as shape.
+	var a := t * 4.0
+	canvas.draw_line(point + Vector2(cos(a), sin(a)) * (long_r + 1.0),
+		point + Vector2(cos(a), sin(a)) * (long_r + 5.0), Color("#f7f0df", 0.75), 1.4, true)
 
+## Dizzy halo for a stunned enemy: three small stars circling above the head.
+## The old broken rings read as a metal gear wrapped around the whole body,
+## which hid the silhouette instead of explaining the state.
 static func parry_outline(canvas: Node2D, size: Vector2) -> void:
-	canvas.draw_arc(Vector2(0, -8), size.x, 0, TAU, 32, INK, 5, true)
-	canvas.draw_arc(Vector2(0, -8), size.x, 0, TAU, 32, Color.WHITE, 2, true)
+	var t := Time.get_ticks_msec() / 1000.0
+	var top := -size.y * 0.80
+	var r := clampf(size.x * 0.26, 6.0, 15.0)
+	for i in 3:
+		var a := t * 3.2 + float(i) * TAU / 3.0
+		var p := Vector2(cos(a) * r, top + sin(a) * r * 0.35)
+		var sr := 3.2 + 1.1 * sin(t * 6.0 + float(i) * 2.1)
+		var star := PackedVector2Array([
+			Vector2(0.0, -sr), Vector2(sr * 0.42, 0.0),
+			Vector2(0.0, sr), Vector2(-sr * 0.42, 0.0),
+		])
+		var under := PackedVector2Array()
+		for v in star:
+			under.append(p + v * 1.45)
+		canvas.draw_colored_polygon(under, Color(INK, 0.5))
+		var pts := PackedVector2Array()
+		for v in star:
+			pts.append(p + v)
+		canvas.draw_colored_polygon(pts, Color("#f7f0df"))
 
 class StainStrip extends Node2D:
 	var marks: Array[Dictionary] = []

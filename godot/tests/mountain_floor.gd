@@ -21,6 +21,9 @@ func check(ok: bool, label: String) -> void:
 func frame() -> void:
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
+## Кадр хранит 8 бит на канал, а тон зоны даёт дробные значения: допуск на квантование.
+func same_color(a: Color, b: Color) -> bool:
+	return absf(a.r - b.r) < 0.01 and absf(a.g - b.g) < 0.01 and absf(a.b - b.b) < 0.01
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(OUTPUT)
 	if DisplayServer.get_name() == "headless":
@@ -54,6 +57,7 @@ func _ready() -> void:
 			child.set_physics_process(false)
 		for x in [2528.0,2592.0,7008.0,7072.0,11232.0,11296.0]:
 			camera.position = Vector2(x,360)
+			var tint := Decor.zone_tint(x) if level.uses_hall_zones() else Color.WHITE
 			await frame()
 			if baked:
 				for i in 70:
@@ -95,9 +99,9 @@ func _ready() -> void:
 			for sample_x in range(32, 1248, 32):
 				for sample_y in range(500, 714, 12):
 					var pixel := sky.get_pixel(sample_x, sample_y)
-					if pixel.is_equal_approx(Decor.RIDGE_MID):
+					if same_color(pixel, Decor.RIDGE_MID * tint):
 						middle += 1
-					elif pixel.is_equal_approx(Decor.RIDGE_NEAR):
+					elif same_color(pixel, Decor.RIDGE_NEAR * tint):
 						near += 1
 			check(middle > 20 and near > 20, "middle and near ridges stay visible at zone boundary x=%d" % int(x))
 			level._strips_root.visible = true

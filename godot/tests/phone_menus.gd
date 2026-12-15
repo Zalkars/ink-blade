@@ -56,6 +56,7 @@ func _ready() -> void:
 		await shot("confirm-%d" % dimensions.x)
 		title.handle_back()
 		flow.continue_run()
+		flow.hud.debug_on = true
 		flow._pause()
 		check_rows(flow.overlay, "pause " + str(dimensions.x))
 		await shot("pause-%d" % dimensions.x)

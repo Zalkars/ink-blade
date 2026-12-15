@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "id": "apprentice_meet",
+  "lines": [
+    { "speaker": "dialogue.apprentice.name", "text": "dialogue.apprentice_meet.1" },
+    { "speaker": "dialogue.apprentice.name", "text": "dialogue.apprentice_meet.2" },
+    { "speaker": "dialogue.apprentice.name", "text": "dialogue.apprentice_meet.3" },
+    { "speaker": "dialogue.apprentice.name", "text": "dialogue.apprentice_meet.4" },
+    { "speaker": "dialogue.apprentice.name", "text": "dialogue.apprentice_meet.5" },
+    { "speaker": "dialogue.apprentice.name", "text": "dialogue.apprentice_meet.6" },
+    { "speaker": "dialogue.apprentice.name", "text": "dialogue.apprentice_meet.7" }
+  ]
+}

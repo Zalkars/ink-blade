@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "id": "cistern_voice",
+  "lines": [
+    { "speaker": "dialogue.apprentice.name", "text": "dialogue.cistern_voice.1" },
+    { "speaker": "dialogue.apprentice.name", "text": "dialogue.cistern_voice.2" },
+    { "speaker": "dialogue.apprentice.name", "text": "dialogue.cistern_voice.3" }
+  ]
+}

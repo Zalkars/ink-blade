@@ -73,18 +73,27 @@ static func write_autosave(data: Dictionary) -> bool:
 
 
 static func _write_autosave(slot: String, data: Dictionary) -> bool:
-	var written := _write_slot(AUTOSAVE, data)
+	var text := _serialize(data)
+	var written := _write_text(AUTOSAVE, text)
 	if slot in MANUAL_SLOTS:
-		written = _write_slot(slot, data) and written
+		written = _write_text(slot, text) and written
 	return written
 
 
+static func _serialize(data: Dictionary) -> String:
+	var payload := {"version": VERSION, "saved_at": int(Time.get_unix_time_from_system())}
+	payload.merge(data, true)
+	return JSON.stringify(payload, "\t")
+
+
 static func _write_slot(slot: String, data: Dictionary) -> bool:
+	return _write_text(slot, _serialize(data))
+
+
+static func _write_text(slot: String, text: String) -> bool:
 	if not _ensure_dir():
 		push_error("save: не создаётся папка " + storage)
 		return false
-	var payload := {"version": VERSION, "saved_at": int(Time.get_unix_time_from_system())}
-	payload.merge(data, true)
 
 	var path := _abs(_slot_path(slot))
 	var tmp := path + ".tmp"
@@ -92,7 +101,7 @@ static func _write_slot(slot: String, data: Dictionary) -> bool:
 	if file == null:
 		push_error("save: не открывается " + tmp)
 		return false
-	file.store_string(JSON.stringify(payload, "\t"))
+	file.store_string(text)
 	file.flush()
 	var write_error := file.get_error()
 	file.close()

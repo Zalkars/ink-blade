@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "id": "keeper_gate",
+  "lines": [
+    {
+      "speaker": "dialogue.keeper_gate.name",
+      "text": "dialogue.keeper_gate.1"
+    },
+    {
+      "speaker": "dialogue.keeper_gate.name",
+      "text": "dialogue.keeper_gate.2"
+    }
+  ]
+}
