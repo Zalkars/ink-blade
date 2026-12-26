@@ -53,6 +53,7 @@ var target_platform := -1
 var target_pos := Vector2.ZERO
 
 var _wob := 0.0
+var _pen_angle := -0.38
 var _flee_dir := 1.0
 var _vel := Vector2.ZERO
 var _last_pos := Vector2.ZERO
@@ -101,6 +102,13 @@ func _physics_process(delta: float) -> void:
 	if dead:
 		return
 	_wob += delta
+	var desired_angle := -0.38 + sin(_wob*4)*0.13
+	if state == State.CAST:
+		var charge := 1.0-clampf(cast_t/maxf(cast_time,0.01),0,1)
+		desired_angle = to_local(target_pos).angle() - sin(PI*charge)*0.36
+	elif state == State.FLEE:
+		desired_angle = -0.84 + sin(_wob*8)*0.18
+	_pen_angle = lerp_angle(_pen_angle,desired_angle,1-exp(-18*delta))
 	hit_t = maxf(0.0, hit_t - delta)
 	marked_t = maxf(0.0, marked_t - delta)
 	cooldown_t = maxf(0.0, cooldown_t - delta)
@@ -264,13 +272,12 @@ func hit(damage: int, from_dir: int, knock: float = KNOCKBACK, raw := false, _he
 
 func _draw() -> void:
 	# The chapter spans 14,080 px; distant actors need no ink draw commands.
-	if not get_viewport_rect().grow(120.0).has_point(get_global_transform_with_canvas().origin):
+	if state != State.CAST and _erase_t <= 0.0 and not get_viewport_rect().grow(120.0).has_point(get_global_transform_with_canvas().origin):
 		return
 	InkR.init_static()
 	InkR.set_canvas(self)
 	InkR.begin_frame(_wob)
 	var flash := hit_t > 0.0 and int(hit_t * 50.0) % 2 == 0
-	var fill := RED if flash else INK
 
 	var speed := clampf(_vel.length() / 240.0, 0.0, 1.0)
 
@@ -291,53 +298,15 @@ func _draw() -> void:
 	if _erase_t > 0.0:
 		_draw_erase_ghost()
 
-	InkR.save()
-	# Lean into the flight and squash along it, like a wet drop in motion.
-	var tilt := clampf(_vel.x * 0.045, -12.0, 12.0)
-	InkR.t_rotate_deg(tilt)
-	InkR.t_scale(1.0 + 0.12 * speed, 1.0 - 0.07 * speed)
-	InkR.blob(0.0, 0.0, 15.5, fill, CREAM, 2.0, 1.0, 0.95, 18, 0.07)
-	# Влажный блик по верхнему краю и две капли снизу: клякса, а не камень.
-	InkR.poly([Vector2(-10.0, -6.0), Vector2(-6.0, -11.0), Vector2(-1.0, -13.0)],
-		1.5, CREAM, 0.32, 0.4)
-	InkR.fill_poly([Vector2(-8.0, 13.0), Vector2(-6.6, 19.0), Vector2(-5.0, 13.0)],
-		INK, 0.95, 0.4)
-	InkR.fill_poly([Vector2(4.0, 14.0), Vector2(5.4, 18.0), Vector2(6.8, 14.0)],
-		INK, 0.95, 0.4)
+	var pulse := 0.055*sin(_wob*5) + 0.09*sin(PI*_cast_progress())
+	draw_set_transform(Vector2.ZERO, clampf(_vel.x*0.001,-0.2,0.2)+pulse,Vector2(1+pulse,1.0-speed*0.08-pulse))
+	draw_texture_rect(preload("res://assets/illustrations/smudge.svg"),Rect2(-23,-24,46,48),false,
+		Color.SALMON if flash else Color.WHITE)
+	draw_set_transform(_pen_grip(),_pen_angle)
+	draw_texture_rect(preload("res://assets/illustrations/nib.svg"),Rect2(-15,-7,44,14),false)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
 
-	# Ластик — отдельный синий инструмент в «руке», а не синяя манишка.
-	InkR.line(8.0, 3.0, 14.0, 5.0, 2.4, INK, 0.95, 0.3)
-	InkR.save()
-	InkR.t_translate(14.0, 5.0)
-	InkR.t_rotate_deg(20.0)
-	InkR.line(-0.8, -9.0, 0.6, -4.8, 2.8, INK, 1.0, 0.3)
-	InkR.rect(-6.0, -4.4, 12.0, 8.4, Color(BLUE, 0.90), INK, 1.3, 1.0, 0.35)
-	InkR.fill_poly([
-		Vector2(-6.0, 1.2), Vector2(6.0, 1.2), Vector2(6.0, 4.0), Vector2(-6.0, 4.0),
-	], CREAM, 0.92, 0.2)
-	InkR.line(-4.0, 2.5, 3.0, 2.5, 0.7, RED, 0.75, 0.2)
-	InkR.line(-4.2, -1.8, 2.0, -1.8, 0.6, PAPER_LIGHT, 0.45, 0.2)
-	InkR.restore()
-
-	var look := Vector2.ZERO
-	if _has_target():
-		look = to_local(target.global_position).normalized() * 2.6
-	if state == State.CAST:
-		# Narrow, focused eyes while the eraser is aimed.
-		for side in [-1.0, 1.0]:
-			var ex: float = side * 5.5 + look.x
-			var ey: float = -2.0 + look.y
-			InkR.line(ex - 3.0, ey - 0.4, ex + 3.0, ey + 0.4, 2.2, CREAM, 0.95, 0.3)
-			InkR.line(ex - 1.1, ey - 0.2, ex + 1.1, ey + 0.2, 1.2, RED_BRIGHT, 0.9, 0.2)
-	else:
-		for side in [-1.0, 1.0]:
-			InkR.blob(side * 5.5 + look.x, -2.0 + look.y, 4.2, CREAM, INK, 1.4, 1.0, 0.25, 14)
-			InkR.blob(side * 5.5 + look.x * 1.4, -2.0 + look.y * 1.4, 1.7, INK, null, 1.0, 1.0, 0.25, 10, 0.1, false)
-			InkR.blob(side * 5.5 + look.x * 1.4 - 0.5, -2.0 + look.y * 1.4 - 0.7, 0.6, CREAM, null, 1.0, 0.85, 0.1, 8, 0.1, false)
-		# Озорные брови: клякса, а не просто два глаза в темноте.
-		InkR.line(-8.0, -7.6, -3.4, -6.6, 0.9, CREAM, 0.55, 0.2)
-		InkR.line(8.0, -7.6, 3.4, -6.6, 0.9, CREAM, 0.55, 0.2)
-		if state == State.FLEE:
+	if state == State.FLEE:
 			InkR.line(-9.0, -9.0, -5.5, -10.6, 1.1, CREAM, 0.6, 0.2)
 			InkR.line(9.0, -9.0, 5.5, -10.6, 1.1, CREAM, 0.6, 0.2)
 	InkR.restore()
@@ -373,10 +342,18 @@ func _draw_erase_ghost() -> void:
 			Vector2(x + 8.0, local.get_center().y + 5.0), Color(RED, 0.4 * alpha), 1.4, true)
 
 
+func _cast_progress() -> float:
+	return 1.0-clampf(cast_t/maxf(cast_time,0.01),0,1) if state == State.CAST else 0.0
+
+
+func _pen_grip() -> Vector2:
+	return Vector2(10*cos(_pen_angle),8+sin(_wob*4)) + Vector2.from_angle(_pen_angle)*smoothstep(0.74,1.0,_cast_progress())*4
+
+
 func _draw_cast() -> void:
 	var local := to_local(target_pos)
 	var points := PackedVector2Array()
-	var hand := Vector2(14.0, 5.0)
+	var hand := _pen_grip()+Vector2.from_angle(_pen_angle)*26
 	for i in range(9):
 		var k := float(i) / 8.0
 		var p := hand.lerp(local, k)

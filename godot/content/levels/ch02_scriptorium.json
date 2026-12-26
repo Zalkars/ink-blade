@@ -2,12 +2,18 @@
   "version": 1,
   "id": "ch02_scriptorium",
   "display_name_key": "level.ch02_scriptorium.name",
-  "finale_cutscene": "",
+  "story_finale": false,
+  "doors": [{"id":"last_door","x":2050,"y":608,"w":32,"h":256}],
+  "switches": [{"id":"last_key","x":1970,"y":608,"story":true,"after":"last_keeper","targets":["last_door"]}],
+  "triggers": [
+    {"id":"duel","x":520,"y":608,"dialogue":"duel"},
+    {"id":"farewell","x":1700,"y":608,"dialogue":"farewell","after":"last_keeper","npc":"scribe","depart":true}
+  ],
   "bounds": { "x": 0, "y": 0, "w": 2272, "h": 768 },
   "spawn": { "x": 144, "y": 608 },
   "entries": [{ "id": "from_cistern", "x": 144, "y": 608 }],
-  "exits": [{ "id": "to_cistern", "x": 64, "y": 608, "level": "ch02_cistern", "entry": "from_scriptorium" }],
-  "checkpoints": [{ "id": "scriptorium_checkpoint", "x": 320, "y": 608 }],
+  "exits": [{"id":"vault_gate","x":2180,"y":608,"level":"ch02_vault","entry":"from_scriptorium","requires":["last_key"]}, { "id": "to_cistern", "x": 64, "y": 608, "level": "ch02_cistern", "entry": "from_scriptorium" }],
+  "checkpoints": [{"id":"duel_checkpoint","x":1360,"y":608}, { "id": "scriptorium_checkpoint", "x": 320, "y": 608 }],
   "solids": [
     { "x": 0, "y": 608, "w": 2272, "h": 160 },
     { "x": 784, "y": 544, "w": 224, "h": 32 },
@@ -20,7 +26,7 @@
   "placements": [
     { "id": "ink_blot", "def_id": "enemy.blot", "x": 688, "y": 608 },
     { "id": "desk_sentry", "def_id": "enemy.sentry", "x": 1152, "y": 448 },
-    { "id": "last_keeper", "def_id": "enemy.grunt", "x": 1872, "y": 608 }
+    { "id": "last_keeper", "def_id": "enemy.renegade", "overrides":{"max_hp":8,"speed":132}, "x": 1872, "y": 608 }
   ],
   "props": [{ "id": "desk_shard", "def_id": "prop.soul_shard", "x": 1368, "y": 404 }],
   "decor": [

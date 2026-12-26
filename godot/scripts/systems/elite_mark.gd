@@ -21,12 +21,17 @@ static func attach(actor: Node2D, elite: StringName) -> EliteMark:
 	mark.target = actor
 	mark.kind = elite
 	mark.z_index = 2
+	# Dedicated skins follow the actor's pose. Other combinations use the fallback marks.
+	if (actor is Grunt and elite in [EliteMod.ARMORED, EliteMod.FRENZIED, EliteMod.TWIN]) \
+			or (actor is Blot and elite == EliteMod.VOLATILE):
+		mark.visible = false
+		actor.queue_redraw()
 	actor.add_child(mark)
 	return mark
 
 
 func _ready() -> void:
-	set_process(true)
+	set_process(visible)
 
 
 func _process(delta: float) -> void:
@@ -84,9 +89,8 @@ func _draw_volatile() -> void:
 
 
 func _draw_warded() -> void:
-	InkR.circle(0, -3, 32, null, BLUE, 3.5, 0.9, 0.5, 18)
-	InkR.arc(0, -3, 36, -2.7, -1.9, 1.5, Color(BLUE, 0.55), 0.7)
-	InkR.arc(0, -3, 36, 0.2, 1.0, 1.5, Color(BLUE, 0.55), 0.7)
+	var r := 34.0 + sin(t * 3.0)
+	draw_arc(Vector2.ZERO, r, PI - 0.65, TAU + 0.65, 42, InkR.RED, 2.8, true)
 
 
 func _draw_twin() -> void:

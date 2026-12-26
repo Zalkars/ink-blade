@@ -53,6 +53,7 @@ var facing := 1
 var hit_t := 0.0
 
 var _wob := 0.0
+var _stride := 0.0
 
 
 ## Заполняет параметры из карточки контента и применяет переопределения уровня.
@@ -100,6 +101,7 @@ func _physics_process(delta: float) -> void:
 	if dead:
 		return
 	_wob += delta
+	_stride += absf(velocity.x)*delta*0.105
 	hit_t = maxf(0.0, hit_t - delta)
 	marked_t = maxf(0.0, marked_t - delta)
 	slam_cd = maxf(0.0, slam_cd - delta)
@@ -283,108 +285,40 @@ func _draw() -> void:
 	InkR.begin_frame(_wob)
 	var f := float(facing)
 	var flash := hit_t > 0.0 and int(hit_t * 50.0) % 2 == 0
-	var fill := RED if flash else INK
-	InkR.ellipse_shadow(0, 24, 34, 6, 0.22)
-
-	InkR.save()
-	InkR.t_translate(0, 22)
-	InkR.t_scale(f, 1.0)
-	var slam_k := clampf(state_t / SLAM_TIME, 0.0, 1.0) if state == State.SLAM else 0.0
-	if slam_k > 0.0:
-		InkR.t_scale(1.0 + 0.035 * slam_k, 1.0 - 0.03 * slam_k)
-
-	# Дальняя рука: второй кулак держит силуэт массивным и симметричным.
-	var back_sway := sin(_wob * 2.2) * 2.0
-	InkR.line(-18, -30, -25 + back_sway, -11, 6.2, INK, 1.0, 0.5)
-	InkR.circle(-25 + back_sway, -9, 7.2, INK, BONE, 1.8, 1.0, 0.3, 9)
-	InkR.line(-29 + back_sway, -11, -23 + back_sway, -7, 0.8, BONE, 0.45, 0.2)
-
-	# Ноги: две тяжёлые опоры, слегка пружинят при ходьбе.
-	var step := sin(_wob * 5.0) * 2.0 if absf(velocity.x) > 4.0 else 0.0
-	InkR.line(-13, -2, -18 + step, 20, 7.0, INK, 1.0, 0.5)
-	InkR.line(13, -2, 18 - step, 20, 7.0, INK, 1.0, 0.5)
-	InkR.line(-18 + step, 20, -8 + step, 21, 3.0, BONE, 1.0, 0.4)
-	InkR.line(18 - step, 20, 8 - step, 21, 3.0, BONE, 1.0, 0.4)
-
-	var body := [
-		Vector2(-25, 2), Vector2(-29, -20), Vector2(-20, -38),
-		Vector2(-8, -46), Vector2(8, -46), Vector2(22, -36),
-		Vector2(29, -18), Vector2(25, 2), Vector2(14, 10),
-		Vector2(-14, 10),
-	]
-	InkR.fill_poly(body, fill, 1.0, 0.96)
-	InkR.poly(body, 3.0, BONE, 0.9, 0.75, true)
-
-	# Плечи и нагрудник: серая броня, пока тяжёлый удар её не расколол.
-	if is_armored():
-		InkR.fill_poly([
-			Vector2(-27, -22), Vector2(-17, -35), Vector2(-5, -31),
-			Vector2(-9, -15), Vector2(-24, -13),
-		], ARMOR, 1.0, 0.8)
-		InkR.poly([
-			Vector2(-27, -22), Vector2(-17, -35), Vector2(-5, -31),
-			Vector2(-9, -15), Vector2(-24, -13),
-		], 2.2, ARMOR_DARK, 1.0, 0.5, true)
-		InkR.fill_poly([
-			Vector2(5, -31), Vector2(18, -35), Vector2(27, -22),
-			Vector2(24, -13), Vector2(9, -15),
-		], ARMOR, 1.0, 0.8)
-		InkR.poly([
-			Vector2(5, -31), Vector2(18, -35), Vector2(27, -22),
-			Vector2(24, -13), Vector2(9, -15),
-		], 2.2, ARMOR_DARK, 1.0, 0.5, true)
-		InkR.fill_poly([
-			Vector2(-9, -18), Vector2(0, -25), Vector2(9, -18),
-			Vector2(7, 0), Vector2(-7, 0),
-		], ARMOR, 1.0, 0.85)
-		InkR.poly([
-			Vector2(-9, -18), Vector2(0, -25), Vector2(9, -18),
-			Vector2(7, 0), Vector2(-7, 0),
-		], 2.4, ARMOR_DARK, 1.0, 0.5, true)
-	else:
-		for i in 3:
-			var y := -22.0 + float(i) * 9.0
-			InkR.line(-8.0, y, 8.0, y - 2.0, 1.8, RED, 0.9, 0.5)
-		InkR.line(-18, -30, -4, -24, 1.8, RED, 0.8, 0.5)
-		InkR.line(18, -28, 6, -22, 1.8, RED, 0.8, 0.5)
-
-	# Голова-шлем и красный глаз.
-	var head := [
-		Vector2(-12, -46), Vector2(-8, -58), Vector2(8, -58),
-		Vector2(13, -46), Vector2(7, -40), Vector2(-7, -40),
-	]
-	InkR.fill_poly(head, fill, 1.0, 0.9)
-	InkR.poly(head, 2.4, BONE, 0.9, 0.7, true)
-	var eye_k := 0.0
-	if state == State.RAISE:
-		eye_k = 1.0 - state_t / maxf(slam_time, 0.01)
-	elif state == State.SLAM:
-		eye_k = state_t / SLAM_TIME
-	if eye_k > 0.02:
-		var glow := 0.5 + 0.5 * sin(_wob * 12.0)
-		InkR.fill_circle_color(0, -49, 6.0 + 4.0 * eye_k * glow, RED, 0.14 + 0.16 * eye_k)
-	InkR.circle(0, -49, 3.4 + eye_k * 0.9, RED, null, 2.0, 0.9, 0.3, 8, false)
-	InkR.line(-9, -53, -2, -51, 1.2, BONE, 0.6, 0.4)
-	InkR.line(9, -53, 2, -51, 1.2, BONE, 0.6, 0.4)
-
-	# Рука: в замахе поднимается над головой, после удара падает на землю.
 	var arm := _arm_point()
-	var shoulder := Vector2(23, -28)
-	var elbow := shoulder.lerp(arm, 0.55) + Vector2(3.0, 2.0)
-	InkR.line(shoulder.x, shoulder.y, elbow.x, elbow.y, 7.6, INK, 1.0, 0.5)
-	InkR.line(elbow.x, elbow.y, arm.x, arm.y, 6.2, INK, 1.0, 0.5)
-	InkR.circle(arm.x, arm.y, 9.2, fill, BONE, 2.2, 1.0, 0.3, 10)
-	if is_armored():
-		InkR.arc(arm.x, arm.y, 6.2, -2.45, -0.75, 1.3, ARMOR, 0.95, 0.4)
-	InkR.line(arm.x - 4.0, arm.y + 3.0, arm.x + 1.0, arm.y + 4.0, 0.9, BONE, 0.45, 0.3)
-	InkR.line(arm.x + 2.0, arm.y + 4.5, arm.x + 5.0, arm.y + 1.0, 0.9, BONE, 0.4, 0.3)
-	InkR.restore()
+	var gait := clampf(absf(velocity.x)/maxf(1,speed),0,1)
+	var step := sin(_stride)*gait
+	var shock := sin(PI*state_t/SLAM_TIME) if state==State.SLAM else 0.0
+	var bob := sin(_wob*2.7)*1.1 + shock*5 - absf(step)*2
+	InkR.ellipse_shadow(0,22,32,5,0.2)
+	draw_set_transform(Vector2(0,22),0,Vector2(f,1))
+	for side in [-1,1]:
+		var foot := Vector2(side*11+cos(_stride)*gait*side*6, minf(0,step*side*6))
+		draw_line(foot,foot+Vector2(0,-17),INK,19,true)
+		draw_line(foot+Vector2(0,-3),foot+Vector2(0,-16),InkR.CREAM,14,true)
+	draw_texture_rect(preload("res://assets/illustrations/golem_body.svg"),Rect2(-31,-65+bob,62,60-bob),false,
+		Color.SALMON if flash else Color.WHITE)
+	if not is_armored():
+		draw_polyline(PackedVector2Array([Vector2(-7,-31),Vector2(2,-23),Vector2(-4,-21),Vector2(3,-10)]),INK,3,true)
+	for side in [-1,1]:
+		var hand := arm if side == 1 else Vector2(-34-4*step,-13+step*3+bob)
+		var shoulder := Vector2(side*21,-44+bob*0.6)
+		draw_circle(shoulder,10.5,INK,true,-1,true)
+		draw_circle(shoulder,7.5,InkR.CREAM,true,-1,true)
+		draw_line(shoulder,hand,INK,21,true)
+		draw_line(shoulder,hand,InkR.CREAM,15,true)
+		var mid := shoulder.lerp(hand,0.5)
+		var seam := (hand-shoulder).normalized().orthogonal()*7
+		draw_line(mid-seam,mid+seam,BONE,2,true)
+		draw_texture_rect(preload("res://assets/illustrations/fist.svg"),Rect2(hand-Vector2(13,15),Vector2(26,28)),false)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
 
 	# Ground warning while the fist is up, then the impact blast.
-	var impact := Vector2(f * 54.0, 34.0)
+	var impact := Vector2(f * 44.0, 22.0)
 	if state == State.RAISE:
 		var warn := 1.0 - state_t / maxf(slam_time, 0.01)
 		var pulse := 0.5 + 0.5 * sin(_wob * 13.0)
+		CombatFx.warning_path(self, impact + Vector2(f * 12, -6), impact + Vector2(f * 94, -6), warn, 3)
 		var fist := Vector2(arm.x * f, arm.y + 22.0)
 		# Dashed fall line ties the raised fist to the floor reticle.
 		for i in 5:
@@ -394,9 +328,9 @@ func _draw() -> void:
 			InkR.line(p0.x, p0.y, p1.x, p1.y, 1.6, RED, 0.18 + 0.28 * warn, 0.5)
 		for i in 5:
 			var a0 := _wob * 1.7 + float(i) * TAU / 5.0
-			InkR.arc(impact.x, impact.y, 13.0 + 21.0 * warn, a0, a0 + 0.72,
+			InkR.arc(impact.x, impact.y, 32.0 - 20.0 * warn, a0, a0 + 0.72,
 				2.4, INK, 0.18 + 0.2 * warn, 0.6)
-			InkR.arc(impact.x, impact.y, 13.0 + 21.0 * warn, a0 + 0.04, a0 + 0.68,
+			InkR.arc(impact.x, impact.y, 32.0 - 20.0 * warn, a0 + 0.04, a0 + 0.68,
 				1.8, RED, 0.34 + 0.42 * warn, 0.5)
 		InkR.fill_circle_color(impact.x, impact.y, 5.0 + 9.0 * warn * pulse, RED, 0.18 + 0.2 * warn)
 	if state == State.SLAM and state_t > 0.0:
@@ -425,11 +359,15 @@ func _arm_point() -> Vector2:
 	if state == State.RAISE:
 		var k := 1.0 - state_t / maxf(slam_time, 0.01)
 		k = clampf(k, 0.0, 1.0)
-		# The fist rises over the head, not just out to the side.
-		return Vector2(18.0 - 10.0 * k, -30.0 - 38.0 * k)
+		var lift := smoothstep(0.0,0.68,k)
+		var drop := smoothstep(0.78,1.0,k)
+		return Vector2(34+10*drop+11*sin(PI*k),-11-61*lift+63*drop)
 	if state == State.SLAM:
-		return Vector2(38.0, 18.0)
-	return Vector2(28.0, -8.0)
+		return Vector2(44.0,-9.0)
+	var idle := Vector2(34+sin(_stride)*3,-13+sin(_wob*2.7)*1.7)
+	if state == State.RECOVER:
+		return Vector2(44,-9).lerp(idle,smoothstep(0.0,0.28,RECOVER_TIME-state_t))
+	return idle
 
 
 func _draw_pips() -> void:

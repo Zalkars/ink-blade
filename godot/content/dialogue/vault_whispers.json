@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "vault_whispers",
+  "lines": [
+    {
+      "speaker": "dialogue.vault_whispers.name",
+      "text": "dialogue.vault_whispers.1"
+    },
+    {
+      "speaker": "dialogue.apprentice.name",
+      "text": "dialogue.vault_whispers.2"
+    },
+    {
+      "speaker": "dialogue.apprentice.name",
+      "text": "dialogue.vault_whispers.3"
+    }
+  ]
+}

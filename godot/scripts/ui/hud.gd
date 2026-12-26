@@ -152,7 +152,10 @@ func _process(delta: float) -> void:
 		animate = animate or player.hp == 1
 	var boss_status := Vector3i(-1, -1, -1)
 	if is_instance_valid(boss) and boss.engaged and not boss.dead:
-		boss_status = Vector3i(boss.hp, boss.phase, int(_boss_open()))
+		var window := ceili(_boss_window() * 240.0)
+		if boss is Warden and not boss.core_open:
+			window = -ceili(boss.valve_reset_t)
+		boss_status = Vector3i(boss.hp, boss.phase, window)
 	var screen_fx := Vector2(InkFx.damage, InkFx.flash)
 	var combo_visible: bool = flow != null and flow.combo >= 2 and flow.combo_t > 0.0
 	if animate or vitals != _vitals or boss_status != _boss_status \
@@ -229,13 +232,13 @@ func _draw() -> void:
 		_draw_boss()
 
 	if flow != null and flow.combo >= 2 and flow.combo_t > 0.0:
-		_draw_combo(96.0 if boss_visible else 58.0)
+		_draw_combo(122.0 if boss_visible else 58.0)
 
-	if _banner.t > 0.0:
+	if _banner.t > 0.0 and not boss_visible:
 		_draw_banner()
 
 	if toast_t > 0.0 and not toast.is_empty():
-		_draw_toast(132.0 if boss_visible else 96.0)
+		_draw_toast(150.0 if boss_visible and _combo_visible else 96.0)
 
 	if debug_on or debug_all or debug_sections > 0:
 		_draw_debug()
@@ -388,10 +391,10 @@ static func ink_bar_points(fill: float, phase: float, x := 56.0, y := 94.0, w :=
 ## Заряды лечения: чернильные капли справа от рывка. Пустая капля — привал впереди.
 func _draw_heal_charges() -> void:
 	var total := maxi(1, Difficulty.heal_charges)
-	var y := 143.0
+	var y := 133.0
 	InkR.srand(330)
 	for i in total:
-		var x := 232.0 - float(total - 1 - i) * 17.0
+		var x := 208.0 - float(total - 1 - i) * 17.0
 		var full := i < player.heal_charges
 		var drop: Array = [Vector2(x, y - 9.0), Vector2(x + 6.0, y + 1.0), Vector2(x + 5.0, y + 7.0),
 			Vector2(x, y + 9.5), Vector2(x - 5.0, y + 7.0), Vector2(x - 6.0, y + 1.0)]
@@ -400,12 +403,12 @@ func _draw_heal_charges() -> void:
 			InkR.line(x - 2.2, y + 1.0, x - 1.6, y + 5.0, 1.4, InkR.CREAM, 0.6, 0.2)
 		else:
 			InkR.poly(drop, 1.4, InkR.rgba(23, 19, 15, 90), 0.8, 0.35, true)
-	InkR.text(L10N.t("HUD_HEAL"), 218.0, 162.0, 10.0, InkR.F_DISPLAY, InkR.A_RIGHT, InkR.INK, 0.62, 2.0)
+	InkR.text(L10N.t("HUD_HEAL"), 220.0, 156.0, 10.0, InkR.F_DISPLAY, InkR.A_RIGHT, InkR.INK, 0.62, 2.0)
 
 
 func _draw_dash_chevrons() -> void:
-	var x := 38.0
-	var y := 143.0
+	var x := 63.0
+	var y := 133.0
 	var ready_val := player.dash_ready()
 	var ready := ready_val >= 1.0
 	InkR.srand(320)
@@ -420,7 +423,7 @@ func _draw_dash_chevrons() -> void:
 		InkR.poly(tri, 2.6, col, al, 0.5)
 		if not ready and float(i) / 3.0 < ready_val:
 			InkR.poly(tri, 2.6, InkR.rgba(156, 33, 41, 160), 1.0, 0.4)
-	InkR.text(L10N.t("HUD_DASH"), x + 4.0, y + 19.0, 10.0, InkR.F_DISPLAY, InkR.A_LEFT, InkR.INK, 0.62, 2.0)
+	InkR.text(L10N.t("HUD_DASH"), x - 9.0, y + 23.0, 10.0, InkR.F_DISPLAY, InkR.A_LEFT, InkR.INK, 0.62, 2.0)
 
 
 func _draw_combo(cy: float) -> void:
@@ -508,7 +511,7 @@ func _boss_open() -> bool:
 
 
 func _boss_name_key() -> String:
-	return "entity.warden.name" if boss is Warden else "entity.keeper.name"
+	return "entity.warden.name" if boss is Warden else boss.boss_name_key
 
 
 func _boss_open_key() -> String:
@@ -516,32 +519,47 @@ func _boss_open_key() -> String:
 
 
 ## Полоса босса: имя, здоровье, фаза и состояние печати или ядра.
+func _boss_window() -> float:
+	if not _boss_open():
+		return 0.0
+	var left: float = boss.core_t if boss is Warden else boss.seal_t
+	var duration: float = boss.core_duration if boss is Warden else boss.seal_duration
+	return clampf(left / maxf(duration, 0.01), 0.0, 1.0)
+
+
 func _draw_boss() -> void:
-	var w := minf(560.0, size.x - 420.0)
-	if w < 260.0:
-		w = minf(420.0, size.x - 80.0)
+	var w := clampf(size.x - (740.0 if CTL.touch_enabled else 600.0), 300.0, 560.0)
 	var x := (size.x - w) * 0.5
-	var y := 18.0
-	draw_string(FONT_BOLD, Vector2(x, y + 2.0), L10N.t(_boss_name_key()),
-		HORIZONTAL_ALIGNMENT_CENTER, w, 15, Color(INK, 0.85))
-	InkR.srand(410)
-	InkR.rect(x, y + 10.0, w, 10.0, InkR.rgba(23, 19, 15, 36), InkR.rgba(23, 19, 15, 130), 1.4, 1.0, 0.5)
-	var frac := clampf(float(boss.hp) / float(maxi(1, boss.max_hp)), 0.0, 1.0)
-	if w * frac > 3.0:
-		InkR.srand(411)
-		InkR.fill_poly([
-			Vector2(x + 1.5, y + 11.5), Vector2(x + w * frac - 1.5, y + 11.5),
-			Vector2(x + w * frac - 1.5, y + 18.5), Vector2(x + 1.5, y + 18.5),
-		], RED, 1.0, 0.35)
-	InkR.line(x + w * 0.5, y + 8.0, x + w * 0.5, y + 22.0, 2.0, Color(PAPER, 0.85), 1.0, 0.4)
-	# Keep the phase inside the bar's width. The old label started at x+w+10
-	# and ran off the screen as soon as the bar switched to its narrow layout.
-	draw_string(FONT_TEXT, Vector2(x, y + 2.0),
-		L10N.t("ui.hud.boss.phase", [boss.phase]),
-		HORIZONTAL_ALIGNMENT_RIGHT, w, 11, Color(INK, 0.66))
+	var mid := size.x * 0.5
+	var frac := clampf(float(boss.hp) / maxf(1.0, boss.max_hp), 0.0, 1.0)
+	var frame := PackedVector2Array([
+		Vector2(x - 20, 32), Vector2(x - 9, 10), Vector2(x + w + 9, 10),
+		Vector2(x + w + 20, 32), Vector2(x + w + 9, 58), Vector2(x - 9, 58),
+		Vector2(x - 20, 32)])
+	draw_colored_polygon(frame, Color(INK, 0.94))
+	draw_polyline(frame, PAPER, 1.6, true)
+	var title := L10N.t(_boss_name_key())
+	var font_size := 17
+	while font_size > 12 and FONT_BOLD.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > w - 80:
+		font_size -= 1
+	draw_string(FONT_BOLD, Vector2(x, 32), title, HORIZONTAL_ALIGNMENT_LEFT, w - 80, font_size, PAPER)
+	draw_string(FONT_BOLD, Vector2(x, 32), L10N.t("ui.hud.boss.phase", [boss.phase]),
+		HORIZONTAL_ALIGNMENT_RIGHT, w, 14, Color("#f0bd94"))
+	draw_rect(Rect2(x, 40, w, 10), Color("#51443b"))
+	draw_rect(Rect2(x, 40, w * frac, 10), Color("#be3033"))
+	draw_line(Vector2(x, 40), Vector2(x + w * frac, 40), Color("#f09875"), 1.5)
+	draw_line(Vector2(mid, 38), Vector2(mid, 52), PAPER, 2.0)
+	if boss is Warden and not _boss_open():
+		var hint := L10N.t("ui.warden.reset", [ceili(boss.valve_reset_t)]) if boss.valve_reset_t > 0 else L10N.t("ui.warden.valves")
+		draw_string_outline(FONT_BOLD, Vector2(x, 78), hint, HORIZONTAL_ALIGNMENT_CENTER, w, 15, 5, PAPER)
+		draw_string(FONT_BOLD, Vector2(x, 78), hint, HORIZONTAL_ALIGNMENT_CENTER, w, 15, RED)
 	if _boss_open():
-		draw_string(FONT_BOLD, Vector2(x, y + 36.0), L10N.t(_boss_open_key()),
-			HORIZONTAL_ALIGNMENT_CENTER, w, 11, RED)
+		var label := L10N.t(_boss_open_key())
+		var half := FONT_BOLD.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x * 0.5 + 20.0
+		draw_rect(Rect2(mid - half, 58, half * 2, 26), RED)
+		draw_string(FONT_BOLD, Vector2(mid - half, 76), label, HORIZONTAL_ALIGNMENT_CENTER, half * 2, 15, PAPER)
+		var remaining := half * _boss_window()
+		draw_line(Vector2(mid - remaining, 83), Vector2(mid + remaining, 83), PAPER, 3.0)
 
 
 func _draw_toast(y: float) -> void:

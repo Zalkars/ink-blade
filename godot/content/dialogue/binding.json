@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "id": "binding",
+  "lines": [
+    {
+      "speaker": "dialogue.binding.name",
+      "text": "dialogue.binding.1"
+    },
+    {
+      "speaker": "dialogue.binding.name",
+      "text": "dialogue.binding.2"
+    }
+  ]
+}

@@ -147,8 +147,9 @@ func _ready() -> void:
 	await get_tree().process_frame
 	var saved := SaveGame.read_slot("auto")
 	check(p.ink == 17 and saved.ink == 17 and not saved.has("soul"), "killing blow ink included in v7 autosave")
-	# Kill all placements but the final splitting enemy, then reload mid-split.
+	# Exercise the clear-all fallback separately from the chapter boss objective.
 	fresh()
+	flow.level.data.erase("victory_target")
 	var last
 	for e in flow.level.enemies:
 		if String(e.get_meta("placement_id")) == "e27":

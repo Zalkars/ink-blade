@@ -332,6 +332,8 @@ func format_run_time() -> String:
 
 
 func stats_line() -> String:
+	if state == State.CLEARED and not is_custom_route():
+		return L10N.t("ui.story.stats", [format_run_time(), PGS.names.size(), max_combo])
 	var left := level.enemy_count() if is_instance_valid(level) else 0
 	return L10N.t("ui.overlay.stats", [format_run_time(), run_kills, max_combo, left])
 
@@ -692,6 +694,9 @@ func next_story_chapter(progress: Dictionary) -> String:
 	var from := LVL.get_level(str(progress.get("level", "")))
 	if from == null:
 		return ""
+	# Previous releases ended chapter II in the Scriptorium.
+	if from.id == "ch02_scriptorium" and _can_load_level("ch02_vault"):
+		return "ch02_vault"
 	var next := str(from.world.get("next_chapter", ""))
 	return next if not next.is_empty() and _can_load_level(next) else ""
 
@@ -937,6 +942,12 @@ func _start_level(save: Dictionary, with_intro := false, definition: LevelData =
 	state = State.PLAY
 
 	level_id = definition.id
+	if not is_testing_level() and not is_custom_route():
+		# The archive pickup is optional, but the Cistern route needs the second jump.
+		if level_id in ["ch02_cistern", "ch02_scriptorium", "ch02_vault"]:
+			PGS.grant_ability(Player.DOUBLE_JUMP)
+		if level_id == "ch02_vault":
+			PGS.grant_ability(Player.INK_DASH)
 	checkpoint_id = String(save.get("checkpoint", ""))
 	_room_entry = str(save.get("entry", ""))
 	var saved_rooms = save.get("rooms", {})
@@ -1024,7 +1035,7 @@ func _start_level(save: Dictionary, with_intro := false, definition: LevelData =
 		level_id, level.enemy_count(), checkpoint_id if not checkpoint_id.is_empty() else "вход"])
 	if with_intro:
 		play_cutscene("intro")
-	elif not definition.qa_only and not is_testing_level() and bool(level.data.get("story_finale", true)) and (level.enemy_count() == 0 or pending_finale):
+	elif not definition.qa_only and not is_testing_level() and bool(level.data.get("story_finale", true)) and (level.objective_complete() or pending_finale):
 		_on_cleared()
 	else:
 		var saved_dialogue = save.get("dialogue", {})
@@ -1426,7 +1437,13 @@ func _on_cutscene_finished() -> void:
 	hud.visible = true
 
 
-func _on_dialogue_finished(_id: String, grant: String) -> void:
+func _on_dialogue_finished(id: String, grant: String) -> void:
+	if id == "farewell" and level_id == "ch02_scriptorium":
+		PGS.grant_ability(Player.INK_DASH)
+		var scribe := level.get_node_or_null("Scribe_farewell")
+		if scribe != null:
+			scribe.create_tween().tween_property(scribe, "modulate:a", 0.0, 1.2)
+		hud.show_banner(L10N.t("ability.ink_dash.name"), L10N.t("ability.ink_dash.hint"), 4.0)
 	_grant_weapon(grant, true)
 	state = State.PLAY
 	get_tree().paused = false
@@ -1493,7 +1510,7 @@ func _show_cleared() -> void:
 	state = State.CLEARED
 	get_tree().paused = true
 	hud.visible = false
-	overlay.open(OVERLAY_CLEARED, L10N.t("ui.cleared.subtitle"))
+	overlay.open(OVERLAY_CLEARED, L10N.t("ui.vault.complete" if level_id == "ch02_vault" else "ui.cleared.subtitle"))
 
 
 func _level_name() -> String:

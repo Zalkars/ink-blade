@@ -88,7 +88,7 @@ func open(m: int, subtitle: String = "") -> void:
 			elif flow != null and flow.is_custom_route():
 				_set_items([["checkpoint", "ui.death.checkpoint"], ["menu", "editor.route_leave"]])
 		Mode.CLEARED:
-			heading = L10N.t("ui.cleared.title")
+			heading = L10N.t("ui.vault.title" if flow != null and flow.level_id == "ch02_vault" else "ui.cleared.title")
 			if flow != null and flow.is_custom_route():
 				heading = L10N.t("editor.route_complete")
 				sub = L10N.t("ui.overlay.subtitle", [flow._level_name()])

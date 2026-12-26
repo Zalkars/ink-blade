@@ -21,6 +21,8 @@ func _ready() -> void:
 	await _measure('weapon.blade')
 	await _measure('weapon.brush', true)
 	await _measure('weapon.blade', true)
+	await _measure("weapon.brush", true, true)
+	await _measure("weapon.blade", true, true)
 	await _contracts()
 	print('BALANCE_RESULT=%s (%d checks)' % ['OK' if failures == 0 else 'FAIL', checks])
 	get_tree().quit(0 if failures == 0 else 1)
@@ -40,11 +42,12 @@ func _room() -> Level:
 	room.add_child(floor)
 	return room
 
-func _measure(weapon_id: String, actual_scene := false) -> void:
+func _measure(weapon_id: String, actual_scene := false, vault := false) -> void:
 	var room: Level
 	var boss: Keeper
 	if actual_scene:
-		room = preload('res://scenes/level/ch01_hall.tscn').instantiate() as Level
+		var map := preload("res://scenes/level/ch02_vault.tscn") if vault else preload("res://scenes/level/ch01_hall.tscn")
+		room = map.instantiate() as Level
 		add_child(room)
 		boss = room.boss
 		# Keep the real level geometry and boss summons; isolate the boss fight
@@ -53,7 +56,9 @@ func _measure(weapon_id: String, actual_scene := false) -> void:
 			if enemy != boss:
 				enemy.queue_free()
 		room.enemies = [boss]
-		room.fired_triggers.append('archivist')
+		room.fired_triggers.append("archivist")
+		if vault:
+			room.fired_triggers.append_array(["whispers", "binding"])
 	else:
 		room = _room()
 		boss = DB.instantiate(&'boss.keeper') as Keeper
@@ -67,6 +72,8 @@ func _measure(weapon_id: String, actual_scene := false) -> void:
 				room.add_child(add))
 	var p := preload('res://scenes/actors/player.tscn').instantiate() as Player
 	p.position = Vector2(13200, 553) if actual_scene else Vector2(700, 553)
+	if vault:
+		p.position = Vector2(4270, 777)
 	room.add_child(p)
 	p.unlock_weapon('weapon.brush', false)
 	p.equip_weapon(weapon_id)
@@ -74,6 +81,8 @@ func _measure(weapon_id: String, actual_scene := false) -> void:
 	if actual_scene:
 		room.bind_player(p)
 	var scenario := ('ch01_hall/' if actual_scene else 'flat/') + weapon_id
+	if vault:
+		scenario = 'ch02_vault/' + weapon_id
 	var t := 0.0
 	var hits := 0
 	var previous_hp := boss.hp

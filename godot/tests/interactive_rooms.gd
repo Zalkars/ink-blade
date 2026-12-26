@@ -300,13 +300,53 @@ func _check_story_chapter() -> void:
 		"story Continue restores the chapter and every Cistern switch")
 	if flow.level_id != "ch02_scriptorium":
 		return
+	_check(PGS.has_ability(Player.DOUBLE_JUMP), "the Cistern route is available without the optional Archive pickup")
+	await _use_clear(Vector2(2180, 608))
+	_check(flow.level_id == "ch02_scriptorium", "the duel gates the Vault")
+	for enemy in flow.level.enemies.duplicate():
+		if enemy is Renegade:
+			enemy.hit(99, 1, 0.0, true)
+	await _ticks(4)
+	_check(flow.dialogue.visible and flow.dialogue.dialogue_id == "farewell", "the scribe speaks after the duel")
+	flow.dialogue.advance()
+	flow._flush_save()
+	flow.continue_run()
+	await _ticks(3)
+	_check(flow.dialogue.visible and flow.dialogue.index == 1 and not PGS.has_ability(Player.INK_DASH),
+		"Continue restores the farewell before its reward")
+	while flow.dialogue.visible:
+		flow.dialogue.advance()
+	_check(PGS.has_ability(Player.INK_DASH) and flow.player._dash_cooldown() < Player.DASH_COOLDOWN, "farewell improves the dash")
+	await _use_clear(Vector2(2180, 608))
+	_check(flow.level_id == "ch02_vault", "the Scriptorium leads to the Vault")
+	if flow.level_id != "ch02_vault":
+		return
+	_check(flow.next_story_chapter({"level":"ch02_scriptorium", "cleared":true, "finale_seen":true}) == "ch02_vault",
+		"legacy completed chapter II saves can reach the new ending")
+	_move(Vector2(4280, 800))
 	for i in 3:
-		for enemy in flow.level.enemies.duplicate():
-			if is_instance_valid(enemy) and not enemy.dead:
-				enemy.hit(99, 1)
 		await _ticks(4)
+		while flow.dialogue.visible:
+			flow.dialogue.advance()
+	await _ticks(32)
+	var vault = flow.level.boss
+	_check(vault.engaged, "approaching the binding wakes the boss")
+	vault.open_seal()
+	vault.hit(23, 1)
+	await _ticks(145)
+	_check(vault.phase == 2 and flow.level.water.surface("vault_ink") < 800, "second phase floods the aisle")
+	vault.open_seal()
+	vault.hit(15, 1)
+	_check(vault.phase == 3 and vault.ruptured, "third phase starts the rupture")
+	PGS.add_name(&"name_ch02_apprentice")
+	vault.open_seal()
+	vault.hit(99, 1)
+	await _ticks(210)
+	_check(flow.cutscene.visible and flow.cutscene.slide_count() == 6, "recovering the apprentice name unlocks the extra ending slide")
+	while flow.cutscene.visible:
+		flow.cutscene.advance()
 	_check(flow.state == flow.State.CLEARED and not flow.cutscene.visible and SaveGame.read_slot("auto").finale_seen,
-		"clearing the Scriptorium completes Chapter II with its own ending")
+		"clearing the Vault completes Chapter II with its own ending")
 
 
 func _pick_suggestion(field: LineEdit, value: String) -> void:

@@ -28,11 +28,6 @@ const BONE := Color("#d9cdb8")
 const CREAM := Color("#f1e6d0")
 const INK_SOFT := Color("#4a3c2e")
 const RED_DARK := Color("#651419")
-const BODY := [
-	Vector2(-11.0, 0.0), Vector2(-14.0, -13.0), Vector2(-10.0, -27.0),
-	Vector2(0.0, -37.0), Vector2(10.0, -27.0), Vector2(14.0, -13.0),
-	Vector2(11.0, 0.0), Vector2(0.0, 3.0),
-]
 
 var max_hp := 3
 var speed := 165.0
@@ -311,7 +306,7 @@ func _has_target() -> bool:
 
 func _draw() -> void:
 	# The chapter spans 14,080 px; distant actors need no ink draw commands.
-	if not get_viewport_rect().grow(120.0).has_point(get_global_transform_with_canvas().origin):
+	if state != State.TELEGRAPH and not get_viewport_rect().grow(120.0).has_point(get_global_transform_with_canvas().origin):
 		return
 	InkR.init_static()
 	InkR.set_canvas(self)
@@ -365,9 +360,13 @@ func _draw_dust(dx: float, strength: float) -> void:
 	# The red ring belongs to the warning only; a buried worm stays a low mound.
 	# Otherwise the player cannot tell "travelling" from "about to strike".
 	if strength > 0.8:
+		var k := clampf(1.0 - state_t / maxf(emerge_time, 0.01), 0.0, 1.0)
+		for side in [-1, 1]:
+			var edge := Vector2(dx + side * EMERGE_RADIUS, 20)
+			CombatFx.warning_path(self, edge, edge + Vector2.UP * (18.0 + 26.0 * k), k)
 		for i in 6:
 			var a0 := _wob * 2.0 + float(i) * TAU / 6.0
-			InkR.arc(dx, 21.0, 16.0 + 18.0 * pulse * strength, a0, a0 + 0.62,
+			InkR.arc(dx, 21.0, EMERGE_RADIUS - 20.0 * k, a0, a0 + 0.62,
 				2.2, RED, 0.3 + 0.4 * strength, 0.5)
 		InkR.fill_circle_color(dx, 21.0, 5.0 + 4.0 * strength * pulse, RED, 0.10 + 0.10 * strength)
 	else:
@@ -376,52 +375,31 @@ func _draw_dust(dx: float, strength: float) -> void:
 
 
 func _draw_body() -> void:
-	var lift := (1.0 - rise) * 42.0
-	var flash := hit_t > 0.0 and int(hit_t * 50.0) % 2 == 0
-	var fill := RED if flash else INK
+	InkR.ellipse_shadow(0,19,21,5,0.95)
+	if rise < 0.04:
+		return
 	var f := float(facing)
-	InkR.save()
-	InkR.t_translate(0, 20.0 + lift)
-	# Loose ink skirt where the body leaves the paper.
-	InkR.ellipse_shadow(0, 2.0, 17.0, 5.0, 0.10)
-	InkR.fill_poly(BODY, fill, 1.0, 0.95)
-	InkR.poly(BODY, 2.0, BONE, 0.8, 0.7, true)
-	# Curved segment bands read as a worm, where straight bars read as a fish skeleton.
-	for i in 3:
-		var y := -8.0 - float(i) * 8.0
-		InkR.arc(0.0, y, 8.0 + float(i) * 0.8, PI + 0.38, TAU - 0.38,
-			1.3, BONE, 0.42, 0.4)
-	# Small dorsal bristles give the silhouette a direction without fish fins.
-	for i in 3:
-		var y := -13.0 - float(i) * 6.0
-		InkR.line(f * 5.0, y, f * 8.0, y - 2.4, 1.2, BONE, 0.45, 0.3)
-	InkR.save()
-	InkR.t_translate(f * (1.5 + 2.2 * _jaw), -0.6 * _jaw)
-	InkR.circle(0, -41, 9.0, fill, BONE, 1.8, 1.0, 0.3, 10)
-	InkR.circle(-3.6, -43.0, 1.9, BONE, null, 1.0, 0.95, 0.3, 6, false)
-	InkR.circle(3.6, -43.0, 1.9, BONE, null, 1.0, 0.95, 0.3, 6, false)
-	InkR.circle(-3.6, -43.0, 0.7, INK, null, 1.0, 0.9, 0.2, 6, false)
-	InkR.circle(3.6, -43.0, 0.7, INK, null, 1.0, 0.9, 0.2, 6, false)
-	if _jaw > 0.05:
-		# A compact side maw: red throat, two fangs, readable at gameplay distance.
-		var open := _jaw
-		var maw := [
-			Vector2(f * 4.0, -39.0), Vector2(f * 13.0, -38.0 - open * 1.5),
-			Vector2(f * 14.0, -36.0), Vector2(f * 11.0, -33.5 + open * 0.5),
-			Vector2(f * 4.0, -34.0),
-		]
-		InkR.fill_poly(maw, RED_DARK, 0.96, 0.5)
-		InkR.poly(maw, 1.4, INK, 0.9, 0.4, true)
-		InkR.poly([Vector2(f * 8.5, -38.5), Vector2(f * 10.2, -36.2), Vector2(f * 8.6, -36.2)],
-			0.8, CREAM, 0.95, 0.1)
-		InkR.poly([Vector2(f * 7.8, -34.2), Vector2(f * 9.6, -36.0), Vector2(f * 7.8, -35.6)],
-			0.8, CREAM, 0.9, 0.1)
-		InkR.line(f * 5.0, -36.5, f * 9.0, -35.8, 1.2, RED_BRIGHT, 0.7, 0.3)
-	else:
-		InkR.line(f * 5.0, -35.6, f * 11.0, -35.2, 1.6, RED, 0.9, 0.3)
-		InkR.line(f * 6.0, -36.4, f * 10.0, -36.0, 0.7, INK, 0.6, 0.2)
-	InkR.restore()
-	InkR.restore()
+	var fill := RED if hit_t > 0 else CREAM
+	var extend := smoothstep(0.0,1.0,rise)
+	draw_set_transform(Vector2(0,20),0,Vector2(f,extend*(1+0.12*sin(PI*rise))))
+	var bend := sin(_wob*4)*3.2
+	var head := Vector2(9+_jaw*10+bend,-40+_jaw*6+sin(_wob*5)*1.7)
+	var spine := PackedVector2Array([Vector2(-4,-1),Vector2(-7-bend*0.4,-15),Vector2(-5+bend*0.55,-30),Vector2(bend+_jaw*5,-37),head])
+	draw_polyline(spine,INK,21,true)
+	draw_polyline(spine,fill,16,true)
+	for i in range(1,4):
+		var seam := (spine[i+1]-spine[i-1]).normalized().orthogonal()*8
+		draw_line(spine[i]-seam,spine[i]+seam,Color("#b69f81"),1.8,true)
+	for x in [-1-2*_jaw,6+2*_jaw]:
+		draw_colored_polygon(PackedVector2Array([head+Vector2(x-3,6),head+Vector2(x+2,6),
+			head+Vector2(x,15+_jaw*3)]),INK)
+	draw_circle(head,11,INK,true,-1,true)
+	draw_circle(head,8.5,fill,true,-1,true)
+	draw_circle(head,6,INK,true,-1,true)
+	draw_circle(head,4.4,InkR.PAPER_LIGHT,true,-1,true)
+	draw_circle(head+Vector2.RIGHT,3,RED,true,-1,true)
+	draw_circle(head+Vector2.RIGHT,1.6,INK,true,-1,true)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
 func _draw_pips() -> void:

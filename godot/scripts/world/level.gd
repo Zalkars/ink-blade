@@ -562,6 +562,8 @@ func _build_triggers() -> void:
 		triggers.append(spec)
 		if world_state.get("triggers", []).has(id):
 			fired_triggers.append(id)
+		if spec.get("depart", false) and fired_triggers.has(id) and world_state.get("dialogue", {}).get("id", "") != id:
+			continue
 		if String(spec.get("npc", "")) == "scribe":
 			var npc := Scribe.new()
 			npc.name = "Scribe_" + id
@@ -596,6 +598,9 @@ func _physics_process(delta: float) -> void:
 			fired_triggers.append(id)
 			_move_trigger_water(spec, false)
 			trigger_reached.emit(id, spec)
+			# A second crossed trigger must wait until the active conversation ends.
+			if get_tree().paused:
+				break
 
 
 ## Дальние враги не тикают: глава длиной 14 080 px держит 30 актёров,
@@ -1047,8 +1052,14 @@ func _on_enemy_died(node: Node) -> void:
 				enemies.erase(e)
 				e.queue_free()
 	enemy_died.emit(placement_id)
-	if enemies.is_empty():
+	var objective := String(data.get("victory_target", ""))
+	if (enemies.is_empty() if objective.is_empty() else placement_id == objective):
 		cleared.emit()
+
+
+func objective_complete() -> bool:
+	var objective := String(data.get("victory_target", ""))
+	return killed_ids.has(objective) if not objective.is_empty() else enemies.is_empty()
 
 
 ## Награда за взрыв зачёркивания: +10 чернил, если взрыв задел хотя бы одного врага.

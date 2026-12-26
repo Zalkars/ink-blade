@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": "farewell",
+  "lines": [
+    {
+      "speaker": "dialogue.archivist.name",
+      "text": "dialogue.farewell.1"
+    },
+    {
+      "speaker": "dialogue.archivist.name",
+      "text": "dialogue.farewell.2"
+    },
+    {
+      "speaker": "dialogue.archivist.name",
+      "text": "dialogue.farewell.3"
+    },
+    {
+      "speaker": "dialogue.archivist.name",
+      "text": "dialogue.farewell.4"
+    },
+    {
+      "speaker": "dialogue.archivist.name",
+      "text": "dialogue.farewell.5"
+    },
+    {
+      "speaker": "dialogue.archivist.name",
+      "text": "dialogue.farewell.6"
+    }
+  ]
+}

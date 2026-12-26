@@ -22,10 +22,10 @@ func inspect(root := "") -> void:
 	for id in manifest.props:
 		_validate_key(manifest.props[id].display_name_key, manifest.props[id].path)
 	var dialogues := _story("dialogue", "lines")
-	_story("cutscenes", "slides")
+	var cutscenes := _story("cutscenes", "slides")
 	var index := _json(INDEX)
 	manifest["level_index_hash"] = _hash(_resolve(INDEX))
-	manifest["levels"] = _levels(index, dialogues)
+	manifest["levels"] = _levels(index, dialogues, cutscenes)
 
 
 func _resolve(path: String) -> String:
@@ -116,7 +116,7 @@ func _story(folder: String, field: String) -> Dictionary:
 	return result
 
 
-func _levels(index: Dictionary, dialogues: Dictionary) -> Dictionary:
+func _levels(index: Dictionary, dialogues: Dictionary, cutscenes: Dictionary) -> Dictionary:
 	var result := {}
 	var worlds := {}
 	var seen := {}
@@ -150,6 +150,12 @@ func _levels(index: Dictionary, dialogues: Dictionary) -> Dictionary:
 			errors.append(entry.scene + ": корень сцены или data_path не совпадает с индексом")
 		instance.free()
 		_validate_world(world, entry.data, dialogues)
+		var ending := str(world.get("finale_cutscene", ""))
+		if not ending.is_empty() and not cutscenes.has(ending):
+			errors.append(entry.data + ": неизвестный финал " + ending)
+		var objective := str(world.get("victory_target", ""))
+		if not objective.is_empty() and RoomLinks.find(world, "placements", objective).is_empty():
+			errors.append(entry.data + ": неизвестная цель " + objective)
 		worlds[entry.id] = world
 		result[entry.id] = {"scene": entry.scene, "data": entry.data, "order": int(entry.order),
 			"qa_only": bool(entry.get("qa_only", false)), "scene_hash": _hash(scene_path),

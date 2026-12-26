@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "id": "duel",
+  "lines": [
+    {
+      "speaker": "dialogue.apprentice.name",
+      "text": "dialogue.duel.1"
+    },
+    {
+      "speaker": "dialogue.apprentice.name",
+      "text": "dialogue.duel.2"
+    }
+  ]
+}

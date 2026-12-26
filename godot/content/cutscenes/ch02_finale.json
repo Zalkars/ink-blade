@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "id": "ch02_finale",
+  "slides": [
+    {
+      "text": "cutscene.ch02_finale.1",
+      "art": "vault"
+    },
+    {
+      "text": "cutscene.ch02_finale.2",
+      "art": "pen"
+    },
+    {
+      "text": "cutscene.ch02_finale.3",
+      "art": "blank"
+    },
+    {
+      "text": "cutscene.ch02_finale.4",
+      "art": "names"
+    },
+    {
+      "art": "city",
+      "text": "cutscene.ch02_finale.extra",
+      "requires_name": "name_ch02_apprentice"
+    },
+    {
+      "text": "cutscene.ch02_finale.5",
+      "art": "bakery"
+    }
+  ]
+}

@@ -38,7 +38,11 @@ func play(id: String) -> bool:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		push_error("cutscene: плохой JSON " + path)
 		return false
-	slides = parsed.get("slides", [])
+	slides = []
+	for slide in parsed.get("slides", []):
+		var needed := StringName(slide.get("requires_name", ""))
+		if needed.is_empty() or PGS.names.has(needed):
+			slides.append(slide)
 	if slides.is_empty():
 		push_error("cutscene: нет слайдов " + path)
 		return false
@@ -132,54 +136,63 @@ func _draw_art(kind: String, plate: Rect2) -> void:
 	var base := plate.end.y - 42.0
 	InkR.srand(300 + index * 31)
 	match kind:
+		"vault", "blank", "names":
+			var written := kind == "names"
+			var fold := plate.position.y + 52.0
+			for side in [-1, 1]:
+				var f := float(side)
+				var page := [Vector2(cx, fold + 24), Vector2(cx + f * 290, fold),
+					Vector2(cx + f * 310, base - 12), Vector2(cx, base - 32)]
+				InkR.fill_poly(page, Color("#fbf3de"), 1.0, 0.6, true, INK, 2.4)
+				for i in 3:
+					InkR.line(cx, base - 28 + i * 4, cx + 310 * f, base - 8 + i * 4, 1.6, INK, 0.7, 0.8)
+				if written:
+					for row in 7:
+						var y := fold + 51 + row * 25
+						for word in 3:
+							var x := cx + (32 + word * 80) * f
+							for stroke in 7:
+								var px := x + stroke * 8 * f
+								var rise := 3.0 + absf(sin(row * 12 + stroke * 7 + word)) * 10
+								InkR.line(px, y, px + 6 * f, y - rise, 2.0, INK, 0.8, 0.7)
+								InkR.line(px + 6 * f, y - rise, px + 8 * f, y, 1.3, INK, 0.7, 0.5)
+					InkR.line(cx + f * 30, fold + 217, cx + f * 256, fold + 211, 3.0, RED, 0.9, 1.2)
+			if kind == "vault":
+				var palm := Vector2(cx + 124, fold + 148)
+				InkR.blob(palm.x, palm.y, 36, RED, null, 1, 0.76, 1, 15, 0.16, false)
+				for i in 5:
+					var v := Vector2(-53 + i * 23, -78 + absf(i - 2) * 13)
+					InkR.line(palm.x + v.x * 0.55, palm.y - 22, palm.x + v.x, palm.y + v.y, 11, RED, 0.76, 1.5)
+				InkR.arc(cx - 145, fold + 119, 53, 0.35, PI + 0.12, 9, RED, 0.8, 1)
+				InkR.arc(cx - 135, fold + 110, 53, PI + 0.28, TAU, 9, RED, 0.8, 1)
+		"bakery":
+			# A lit shop, seven waiting neighbours and a basket of warm loaves.
+			InkR.circle(cx + 208, base - 220, 54, RED, INK, 1.8, 0.9, 0.8, 30)
+			InkR.line(cx - 405, base, cx + 405, base, 4, INK, 0.9, 1.0)
+			InkR.rect(cx - 66, base - 186, 328, 185, PAPER, INK, 3, 1, 0.9)
+			InkR.fill_poly([Vector2(cx - 96, base - 184), Vector2(cx + 92, base - 282),
+				Vector2(cx + 289, base - 184)], INK, 1, 1.3)
+			InkR.rect(cx - 38, base - 111, 63, 109, INK, INK, 2, 1, 0.8)
+			InkR.rect(cx + 53, base - 120, 179, 84, Color("#f7d695"), INK, 2, 1, 0.9)
+			for i in 8:
+				var x := cx - 74 + 43 * i
+				InkR.fill_poly([Vector2(x, base - 174), Vector2(x + 43, base - 174),
+					Vector2(x + 48, base - 132), Vector2(x - 1, base - 132)], RED if i % 2 == 0 else PAPER, 1, 0.5, true, INK, 1.5)
+			for i in 3:
+				var x := cx + 88 + 54 * i
+				InkR.blob(x, base - 58, 18, Color("#bd7840"), INK, 1.6, 1, 0.6, 12, 0.1)
+				for j in 3:
+					InkR.line(x - 10 + j * 7, base - 61, x - 6 + j * 7, base - 70, 2, PAPER, 1, 0.4)
+				InkR.line(x, base - 81, x + sin(_t * 2 + i) * 5, base - 106, 2, PAPER, 0.9, 1)
+			for i in 7:
+				var x := cx - 358 + 46 * i
+				var y := base - 62 - (i * 13) % 33
+				InkR.blob(x, y, 11, INK, null, 1, 1, 0.5, 10, 0.1, false)
+				InkR.fill_poly([Vector2(x - 9, y + 10), Vector2(x + 10, y + 10),
+					Vector2(x + 18, base), Vector2(x - 16, base)], INK, 1, 0.8)
+				InkR.line(x - 11, y + 14, x + 12, y + 17, 3, RED, 1, 0.4)
 		"city":
-			# Кровавое солнце со штриховкой + силуэты шпилей и набегающий прилив.
-			var sx := cx + plate.size.x * 0.24
-			var sy := plate.position.y + 104.0
-			var sun_pts := InkR.circle_pts(sx, sy, 62.0, 24)
-			InkR.fill_poly(sun_pts, InkR.rgba(156, 33, 41, 220), 1.0, 1.5)
-			InkR.hatch(sun_pts, 8.0, 0.2, INK)
-			UIText.engrave(sun_pts, 5.5, INK, 0.52)
-			InkR.circle(sx, sy, 64.0, null, InkR.rgba(23, 19, 15, 130), 1.8, 1.0, 1.2, 24)
-			for b in [[-84.0, -48.0, 0.0], [-42.0, -72.0, 1.4], [18.0, -82.0, 2.5]]:
-				var flap := sin(_t * 2.2 + float(b[2])) * 4.0
-				var bx := sx + float(b[0])
-				var by := sy + float(b[1])
-				InkR.poly([Vector2(bx - 10.0, by + flap), Vector2(bx, by), Vector2(bx + 10.0, by + flap)], 1.6, INK, 0.7, 0.5)
-
-			var heights := [112.0, 178.0, 92.0, 214.0, 146.0, 244.0, 118.0, 186.0, 134.0]
-			var step := (plate.size.x - 100.0) / float(heights.size())
-			for i in heights.size():
-				var bx := plate.position.x + 56.0 + float(i) * step
-				var bw := step * 0.76
-				var bh: float = heights[i]
-				var tower := [
-					Vector2(bx, base),
-					Vector2(bx, base - bh),
-					Vector2(bx + bw * 0.5, base - bh - (26.0 if i % 2 == 1 else 8.0)),
-					Vector2(bx + bw, base - bh),
-					Vector2(bx + bw, base),
-				]
-				InkR.srand(320 + i)
-				InkR.fill_poly(tower, InkR.rgba(23, 19, 15, 206), 1.0, 0.9, true, INK, 1.6)
-				InkR.hatch(tower, 11.0, 0.14, InkR.CREAM)
-				UIText.engrave(tower, 11.0, InkR.CREAM, 0.19)
-				for wy in range(int(bh / 42.0)):
-					InkR.blob(bx + bw * 0.35, base - bh + 28.0 + float(wy) * 38.0, 2.4, InkR.RED_BRIGHT, null, 1.0, 0.85, 0.2, 8, 0.1, false)
-			var wave_pts: Array = []
-			var wx := plate.position.x + 14.0
-			while wx <= plate.end.x - 14.0:
-				wave_pts.append(Vector2(wx, base + sin(wx * 0.025 + _t * 2.0) * 6.0))
-				wx += 24.0
-			wave_pts.append(Vector2(plate.end.x - 14.0, plate.end.y - 10.0))
-			wave_pts.append(Vector2(plate.position.x + 14.0, plate.end.y - 10.0))
-			InkR.fill_poly(wave_pts, InkR.rgba(23, 19, 15, 225), 1.0, 0.9)
-			InkR.line(plate.position.x + 18.0, base, plate.end.x - 18.0, base, 2.2, RED, 0.65, 1.2)
-			# Broken reflections carry the city's red windows into the ink tide.
-			for i in range(12):
-				var rx := plate.position.x + 40.0 + float(i) * (plate.size.x - 80.0) / 12.0
-				InkR.line(rx, base + 16.0 + (i % 3) * 6.0, rx + 14.0, base + 17.0 + (i % 3) * 6.0, 1.3, RED, 0.42, 0.5)
-
+			_draw_town(plate)
 		"ink":
 			# Волны чернильного прилива и поднимающаяся тварь с красными глазами.
 			for k in range(5):
@@ -246,34 +259,26 @@ func _draw_art(kind: String, plate: Rect2) -> void:
 			InkR.line(plate.position.x + 36.0, base + 14.0, plate.end.x - 36.0, base + 14.0, 2.4, INK, 0.8, 1.0)
 
 		"pen":
-			# Город внизу и огромное перо над ним: зацепка на следующую главу.
-			var sky := base + 14.0
-			var heights := [72.0, 134.0, 58.0, 162.0, 106.0, 188.0, 86.0, 142.0, 68.0]
-			var step := (plate.size.x - 140.0) / float(heights.size())
-			for i in heights.size():
-				var bx := plate.position.x + 80.0 + float(i) * step
-				var h: float = heights[i]
-				var box := [Vector2(bx, sky), Vector2(bx, sky - h), Vector2(bx + step * 0.72, sky - h), Vector2(bx + step * 0.72, sky)]
-				InkR.fill_poly(box, InkR.rgba(23, 19, 15, 178), 1.0, 0.8, true, INK, 1.4)
-			InkR.line(plate.position.x + 28.0, sky, plate.end.x - 28.0, sky, 2.4, INK, 0.85, 1.0)
-
-			var tip := Vector2(cx + 42.0, sky - 56.0)
-			var top := Vector2(cx + 280.0, plate.position.y + 24.0)
-			var nib := [
-				tip,
-				Vector2(cx + 126.0, sky - 170.0),
-				Vector2(cx + 190.0, sky - 132.0),
-			]
-			InkR.fill_poly(nib, InkR.rgba(23, 19, 15, 232), 1.0, 0.9, true, INK, 2.0)
-			InkR.hatch(nib, 7.0, 0.2, InkR.CREAM)
-			UIText.engrave(nib, 7.0, InkR.CREAM, 0.4)
-			InkR.line(cx + 158.0, sky - 150.0, top.x, top.y, 12.0, INK, 0.95, 1.2)
-			InkR.line(cx + 158.0, sky - 150.0, top.x, top.y, 3.0, RED, 0.6, 0.8)
-			InkR.line(tip.x, tip.y, cx + 158.0, sky - 150.0, 1.6, InkR.CREAM, 0.65, 0.4)
-			var drop_y := tip.y + 8.0 + absf(sin(_t * 1.8)) * 10.0
-			InkR.blob(tip.x, drop_y, 7.5, RED, INK, 1.5, 0.95, 0.4, 9, 0.16)
-			InkR.circle(tip.x, drop_y, 16.0, null, InkR.rgba(156, 33, 41, 72), 1.4, 1.0, 0.7, 14)
-
+			_draw_town(plate)
+			var nib := Vector2(cx+12, plate.position.y+226+sin(_t*2)*4)
+			draw_set_transform(nib, sin(_t*1.3)*0.024, Vector2.ONE*0.68)
+			draw_texture_rect(preload("res://assets/illustrations/quill.svg"),Rect2(-10,-300,415,311),false)
+			draw_set_transform_matrix(Transform2D.IDENTITY)
+			var drop := fmod(_t, 2.0)
+			var impact := Vector2(nib.x,plate.position.y+302)
+			if drop < 1:
+				draw_circle(nib.lerp(impact,pow(drop,6))+Vector2.DOWN*4,3+drop*4,RED,true,-1,true)
+			else:
+				draw_set_transform(impact,0,Vector2(1,0.28))
+				draw_arc(Vector2.ZERO, 7+55*(drop-1),0,TAU,36,Color(RED,2-drop),6,true)
+				draw_set_transform_matrix(Transform2D.IDENTITY)
 		_:
 			InkR.blob(cx, plate.position.y + 180.0, 82.0, InkR.rgba(23, 19, 15, 185), INK, 2.2)
 			InkR.blob(cx - 24.0, plate.position.y + 158.0, 18.0, RED, null)
+
+func _draw_town(plate: Rect2) -> void:
+	draw_texture_rect(preload("res://assets/illustrations/town.svg"), plate.grow(-8), false)
+	for i in 5:
+		var wing := sin(_t*5+i)*3
+		var bird := plate.position+Vector2(110+i*27+sin(_t*0.4)*67,62+abs(i-2)*12+wing)
+		draw_polyline(PackedVector2Array([bird+Vector2(-7,-3-wing),bird,bird+Vector2(7,-3-wing)]),INK,2,true)

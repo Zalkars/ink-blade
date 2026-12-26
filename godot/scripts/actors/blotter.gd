@@ -49,6 +49,7 @@ var guard_t := 0.0
 var block_t := 0.0
 
 var _wob := 0.0
+var _stride := 0.0
 var _turn_t := 0.0
 
 
@@ -89,6 +90,7 @@ func _physics_process(delta: float) -> void:
 	if dead:
 		return
 	_wob += delta
+	_stride += absf(velocity.x)*delta*0.14
 	hit_t = maxf(0.0, hit_t - delta)
 	block_t = maxf(0.0, block_t - delta)
 	marked_t = maxf(0.0, marked_t - delta)
@@ -246,12 +248,11 @@ func hit(damage: int, from_dir: int, knock: float = KNOCKBACK, raw := false, hea
 ## -0.35 during the wind-up (shield pulled back), then 1.0 at the strike,
 ## easing to 0 while the arm recovers.
 func _bash_pose() -> float:
-	if attack_t <= 0.0:
-		return 0.0
+	if attack_t > 0.24:
+		return -0.26*(1.0-smoothstep(0.24,0.42,attack_t))
 	if attack_t > 0.16:
-		var k := clampf((0.42 - attack_t) / 0.26, 0.0, 1.0)
-		return -0.35 * (k * k)
-	return clampf(attack_t / 0.16, 0.0, 1.0)
+		return lerpf(1.0,-0.26,smoothstep(0.16,0.24,attack_t))
+	return smoothstep(0.0,0.145,attack_t)
 
 
 func _draw() -> void:
@@ -264,49 +265,16 @@ func _draw() -> void:
 	var f := float(facing)
 	var bash := _bash_pose()
 	InkR.ellipse_shadow(0, 22, 27, 5, 0.2)
-	InkR.save()
-	InkR.t_translate(0, 20)
-	InkR.t_rotate_deg(-hit_t * 40.0)
-	var squash := 1.0 + block_t * 0.4 + maxf(0.0, bash) * 0.06
-	InkR.t_scale(1.0 + hit_t * 0.5, (2.0 - squash) * (1.0 - hit_t * 0.6))
-	InkR.t_translate(0, -20)
-
-	for i in 2:
-		var lx := -7.0 + float(i) * 14.0
-		var swing := sin(_wob * 6.0 + float(i) * 2.1) * 2.0 * signf(absf(velocity.x))
-		var knee := Vector2(lx + swing * 0.4, 18.0)
-		var foot := Vector2(lx + swing + 1.2, 23.0)
-		InkR.poly([Vector2(lx, 13.0), knee, foot], 2.8, INK, 1.0, 0.4)
-		InkR.line(foot.x - 2.0, foot.y, foot.x + 3.0, foot.y, 2.2, INK, 1.0, 0.3)
-
-	var body := [
-		Vector2(-22, -6), Vector2(-21, -14), Vector2(-17, -20), Vector2(-9, -24),
-		Vector2(0, -25), Vector2(9, -24), Vector2(17, -20), Vector2(21, -13),
-		Vector2(22, -6), Vector2(19, 1), Vector2(12, 5), Vector2(2, 6),
-		Vector2(-8, 6), Vector2(-16, 3),
-	]
-	InkR.srand(910)
-	InkR.fill_poly(body, CREAM, 1.0, 0.9)
-	InkR.poly(body, 2.2, INK, 1.0, 0.9, true)
-	InkR.hatch(InkR.circle_pts(0, 0, 18, 14), 7, 0.06)
-
-	# Глаз выглядывает над щитом и гаснет, пока щит сломан.
-	# The eye sits on the open side of the body; at x=+9 the shield hid it.
-	var ex := -f * 5.0
-	var blink := sin(_wob * 1.7 + 2.2) > 0.985
-	if blink:
-		InkR.line(ex - 4.0, -19.0, ex + 4.0, -19.0, 1.3, INK, 0.9, 0.2)
-	else:
-		InkR.circle(ex, -19.0, 3.9, CREAM, INK, 1.1, 1.0, 0.20, 16)
-		InkR.circle(ex + f * 0.9, -19.0, 1.7, RED if guard_up else INK, null, 1.0, 1.0, 0.2, 14, false)
-		InkR.circle(ex + f * 1.2, -19.0, 0.8, INK, null, 1.0, 1.0, 0.1, 10, false)
-		InkR.blob(ex + f * 0.4, -20.0, 0.5, CREAM, null, 1.0, 0.85, 0.1, 8, 0.08, false)
-	# A brow and a flat mouth give the paper pad a face instead of one floating eye.
-	InkR.line(ex - f * 4.2, -24.0, ex + f * 4.0, -23.0, 1.4, INK, 0.8, 0.2)
-	InkR.poly([Vector2(-f * 10.0, -10.5), Vector2(-f * 6.5, -9.5),
-		Vector2(-f * 3.0, -11.2)], 1.1, INK, 0.5, 0.2)
-	InkR.restore()
-
+	InkR.ellipse_shadow(0,20,22,4,0.22)
+	var squash := 1.0 - block_t * 0.4 - maxf(0.0,bash)*0.06
+	var walk := clampf(absf(velocity.x)/maxf(speed,1),0,1)
+	var sway := sin(_stride)*walk
+	var tilt := f*(bash*0.17-hit_t+sway*0.08)
+	squash += sin(_wob*2.7)*0.018
+	draw_set_transform(Vector2(0,20-absf(sway)*2),tilt,Vector2(f,squash))
+	draw_texture_rect(preload("res://assets/illustrations/pad.svg"),Rect2(-25,-46,42,48),false,
+		Color.SALMON if hit_t > 0 else Color.WHITE)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
 	# The plate needs an arm; otherwise it floats in front of the body.
 	var grip := Vector2(f * (15.0 + bash * 24.0), 1.0 if guard_up else 6.0)
 	InkR.line(f * 7.0, -17.0, grip.x, grip.y, 3.4, INK, 1.0, 0.4)
@@ -327,15 +295,16 @@ func _draw() -> void:
 		InkR.srand(641)
 		if attack_t > 0.16:
 			var k := clampf((0.42 - attack_t) / 0.26, 0.0, 1.0)
+			CombatFx.warning_path(self, Vector2(f * 21, 17), Vector2(f * 54, 17), k)
 			# Compact rim telegraph at the plate edge instead of a pink cone.
-			var edge := 20.0 + 6.0 * k
+			var edge := 20.0 + bash*24
 			InkR.arc(edge, -10.0, 8.5 + 2.5 * k, -0.95, 0.95, 2.0,
 				Color(RED, 0.34 + 0.44 * k), 0.5)
 			InkR.arc(edge, -10.0, 12.0 + 3.0 * k, -0.72, 0.72, 1.1,
 				Color(RED, 0.18 + 0.28 * k), 0.4)
 			InkR.line(14.0, 20.0, 32.0, 20.0, 1.4, RED, 0.16 + 0.28 * k, 0.8)
 			if parryable_melee and attack_t <= 0.28:
-				CombatFx.parry_glint(self, Vector2(26.0, -12.0))
+				CombatFx.parry_glint(self, Vector2(f*(edge+6), -12.0))
 		else:
 			# Impact sits exactly on the plate's leading edge.
 			var hit_k := clampf(attack_t / 0.16, 0.0, 1.0)
@@ -358,37 +327,18 @@ func _draw() -> void:
 func _draw_shield(f: float) -> void:
 	var pose := _bash_pose()
 	var sx := f * (15.0 + pose * 24.0)
-	var lift := 7.0 if guard_up else 12.0
+	var lift := -1.0 - 4.0*pose + sin(_stride)*1.3 if guard_up else 7.0
 	var tilt := 0.0 if guard_up else f * 18.0
 	if pose > 0.2:
 		tilt += f * 4.0 * sin(clampf(pose, 0.0, 1.0) * PI)
-	InkR.save()
-	InkR.t_translate(sx, lift)
-	InkR.t_rotate_deg(tilt)
-	# Mirror the plate details with the holder so the rivets stay on the face.
-	InkR.t_scale(f, 1.0)
-	var pts := [
-		Vector2(-7, -26), Vector2(6, -26), Vector2(10, -18), Vector2(10, 6),
-		Vector2(2, 13), Vector2(-7, 10), Vector2(-10, -10),
-	]
-	InkR.fill_poly(pts, SHIELD if guard_up else SHIELD_DARK, 1.0, 0.8)
-	InkR.poly(pts, 2.2, INK, 1.0, 0.7, true)
-	# Reinforced rim, boss and rivets: a plate, not a default shield icon.
-	InkR.poly([Vector2(-4, -23), Vector2(3, -23), Vector2(6, -17), Vector2(6, 3),
-		Vector2(1, 8), Vector2(-4, 6), Vector2(-6, -12)], 1.0, INK, 0.4, 0.3, true)
-	InkR.line(-6, -22, 7, -22, 1.4, INK, 0.8, 0.3)
-	InkR.line(-6, -22, -6, 6, 1.2, INK, 0.5, 0.3)
-	InkR.line(-7, 1.5, 7, 1.5, 0.9, INK, 0.4, 0.3)
-	# Красная печать-крест вместо «лица»: щит читается как плита, не второй враг.
-	InkR.blob(0, -9, 3.1, SHIELD_DARK if guard_up else INK, INK, 1.0, 0.9, 0.25, 12, 0.08)
-	InkR.line(-2.4, -11.4, 2.4, -6.6, 1.5, RED, 0.95, 0.25)
-	InkR.line(2.4, -11.4, -2.4, -6.6, 1.5, RED, 0.95, 0.25)
-	InkR.blob(-0.3, -9.0, 0.55, CREAM, null, 1.0, 0.6, 0.1, 8, 0.08, false)
+	var pose_transform := Transform2D(deg_to_rad(tilt),Vector2(sx,lift))
+	pose_transform.x *= f
+	pose_transform.y *= 1.0 if guard_up else 0.54
+	draw_set_transform_matrix(pose_transform)
+	draw_texture_rect(preload("res://assets/illustrations/shield.svg"),Rect2(-13,-23,27,46),false)
 	if not guard_up:
-		InkR.poly([Vector2(-2, -24), Vector2(2, -8), Vector2(-1, 10)], 1.6, RED, 0.9, 0.4)
-		InkR.line(-8, -4, -13, -8, 1.2, INK, 0.7, 0.2)
-		InkR.line(8, 0, 13, 4, 1.2, INK, 0.7, 0.2)
-	InkR.restore()
+		draw_polyline(PackedVector2Array([Vector2(1,-17),Vector2(-3,0),Vector2(5,2),Vector2(-4,19)]),INK,3,true)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
 func _draw_pips() -> void:

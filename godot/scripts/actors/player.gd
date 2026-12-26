@@ -35,6 +35,7 @@ const JUMP_BUFFER := 0.13
 const DASH_SPEED := 980.0
 const DASH_TIME := 0.15
 const DASH_COOLDOWN := 0.34
+const INK_DASH := &"ability.ink_dash"
 const DASH_IFRAMES := 0.19
 # Буфер нажатий атаки и рывка (как в Dead Cells): нажатие чуть раньше
 # окончания восстановления не теряется, особенно на сенсорном экране.
@@ -545,8 +546,12 @@ func _try_dash() -> bool:
 	CTL.rumble(0.15, 0.35, 90)
 	dash_t = DASH_TIME
 	parry_t = 0.0
-	dash_cd = DASH_COOLDOWN
-	iframes = maxf(iframes, DASH_IFRAMES)
+	dash_cd = _dash_cooldown()
+	if PGS.has_ability(INK_DASH):
+		InkFx.ring(global_position.x, global_position.y, 12, 45, InkR.RED, 0.19, 2)
+		iframes = maxf(iframes, DASH_IFRAMES + 0.06)
+	else:
+		iframes = maxf(iframes, DASH_IFRAMES)
 	if not is_on_floor():
 		air_dash = false
 	return true
@@ -689,7 +694,11 @@ func _strike() -> void:
 	for hit in found:
 		var body = hit.get("collider")
 		if body != null and body.has_method("hit") and not _hit_targets.has(body.get_instance_id()):
-			var sight := PhysicsRayQueryParameters2D.create(global_position, body.global_position, SOLID_MASK)
+			# The Warden's origin is on the floor, not in the centre of its collider.
+			var aim: Vector2 = body.global_position
+			if body is Warden:
+				aim.y -= 56.0
+			var sight := PhysicsRayQueryParameters2D.create(global_position, aim, SOLID_MASK)
 			if not get_world_2d().direct_space_state.intersect_ray(sight).is_empty():
 				continue
 			_hit_targets[body.get_instance_id()] = true
@@ -890,12 +899,16 @@ func respawn() -> void:
 	spawn_effect()
 
 
+func _dash_cooldown() -> float:
+	return 0.25 if PGS.has_ability(INK_DASH) else DASH_COOLDOWN
+
+
 func dash_ready() -> float:
 	if not is_on_floor() and not air_dash:
 		return 0.0
 	if DASH_COOLDOWN <= 0.0:
 		return 1.0
-	return clampf(1.0 - dash_cd / DASH_COOLDOWN, 0.0, 1.0)
+	return clampf(1.0 - dash_cd / _dash_cooldown(), 0.0, 1.0)
 
 
 func _process(delta: float) -> void:
@@ -903,7 +916,10 @@ func _process(delta: float) -> void:
 	_visual.x = global_position.x - 14.0
 	_visual.y = global_position.y - 23.0
 	_visual.vx = velocity.x
+	_visual.vy = velocity.y
 	_visual.facing = facing
+	_visual.charged = heavy_ready
+	_visual.advance_motion(delta, is_on_floor(), dash_t > 0)
 	_visual.grounded = is_on_floor()
 	_visual.dead = dead
 	_visual.iframes = iframes
@@ -919,7 +935,7 @@ func _process(delta: float) -> void:
 		_visual.weapon_id = _weapon_id_text
 		_visual.trail_color = weapon.ink
 	_visual.t += delta
-	_visual.run_phase += absf(velocity.x) * delta * 0.085
+	_visual.run_phase += minf(absf(velocity.x), 340.0) * delta * 0.12
 	_visual.blink_t -= delta
 	if _visual.blink_t < -0.12:
 		_visual.blink_t = randf_range(2.0, 5.0)

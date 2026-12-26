@@ -17,6 +17,7 @@ const RED := Color("#9c1f24")
 const BONE := Color("#d9cdb8")
 
 var damage := 1
+var warning_time := TELEGRAPH
 var falling := false
 var fall_speed := 0.0
 var _t := 0.0
@@ -47,7 +48,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_t += delta
 	if not falling:
-		if _t >= TELEGRAPH:
+		if _t >= warning_time:
 			falling = true
 			monitoring = true
 	else:
@@ -107,7 +108,7 @@ func _draw() -> void:
 	if not get_viewport_rect().intersects(Rect2(canvas_xf.origin, Vector2.ZERO).expand(column).grow(120.0)):
 		return
 	if not falling:
-		var p := clampf(_t / TELEGRAPH, 0.0, 1.0)
+		var p := clampf(_t / warning_time, 0.0, 1.0)
 		var a := 0.22 + 0.45 * p
 		var floor_local := maxf(floor_y - global_position.y, 24.0)
 		var pulse := 0.5 + 0.5 * sin(_t * 18.0)

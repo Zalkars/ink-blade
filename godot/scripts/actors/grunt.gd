@@ -34,7 +34,7 @@ var dead := false
 
 var hit_t := 0.0
 var touch_cd := 0.0
-var _visual = preload("res://scripts/visuals/grunt_visual.gd").new(null, -28.0, -16.0)
+var _visual = preload("res://scripts/visuals/grunt_visual.gd").new()
 var _wob := 0.0
 var attack_t := 0.0
 var attack_dir := 1.0
@@ -75,6 +75,7 @@ func _physics_process(delta: float) -> void:
 	if dead:
 		return
 	_wob += delta
+	_visual.leg_phase += delta * absf(velocity.x) * 0.15
 	hit_t = maxf(0.0, hit_t - delta)
 	marked_t = maxf(0.0, marked_t - delta)
 	touch_cd = maxf(0.0, touch_cd - delta)
@@ -178,13 +179,14 @@ func _draw() -> void:
 	InkR.init_static()
 	InkR.set_canvas(self)
 	InkR.begin_frame(_wob)
-	_visual.t = _wob
-	_visual.leg_phase = _wob * absf(velocity.x) * 0.085
-	var lean := 0.0
-	if attack_t > 0.16:
-		lean = -12.0 * clampf((attack_t - 0.16) / 0.22, 0.0, 1.0)
-	elif attack_t > 0.0:
-		lean = sin((1.0 - attack_t / 0.16) * PI) * 18.0
+	InkR.ellipse_shadow(0,20,26,4,0.2)
+	# The paw must reach full extension on the 0.16 s strike frame.
+	var cock := _claw_charge()
+	var snap := _swipe_pose()
+	var lean := -9.0*cock + 12.0*snap
+	_visual.fold = 0.018*sin(_wob*3.1) - 0.12*cock + 0.06*snap - hit_t*0.8
+	_visual.reach = snap
+	_visual.walk = clampf(absf(velocity.x)/maxf(speed,1),0,1)
 	InkR.save()
 	InkR.t_translate(0, 20)
 	InkR.t_rotate_deg(float(facing) * lean)
@@ -194,76 +196,39 @@ func _draw() -> void:
 	_visual.hp = hp
 	_visual.max_hp = max_hp
 	_visual.pip_t = 0.7
-	_visual.glow = _claw_charge()
-	_visual.state = "windup" if attack_t > 0.16 else "patrol"
-	_visual.draw()
+	_visual.draw(self, lean)
 	# The paw belongs to the same rotating body, otherwise it floats beside it.
 	if attack_t > 0.0:
 		_draw_claw()
 	InkR.restore()
+	if attack_t > 0.16:
+		CombatFx.warning_path(self, Vector2(facing * 19, 16), Vector2(facing * 48, 16), clampf((0.38-attack_t)/0.22,0,1))
 	if marked_t > 0.0:
 		CombatMark.draw_slash(self, Vector2(-16, -34), Vector2(15, 12))
 	if stun_t > 0.0:
 		CombatFx.parry_outline(self, Vector2(32, 32))
 
 
-## 0..1 while the paw is cocked, so the eye and body load up before the swipe.
+func _swipe_pose() -> float:
+	return smoothstep(0.0,0.14,attack_t) * (1.0-smoothstep(0.16,0.23,attack_t))
+
+
 func _claw_charge() -> float:
-	if attack_t <= 0.16:
-		return 0.0
-	return clampf((0.38 - attack_t) / 0.22, 0.0, 1.0)
+	return smoothstep(0.16,0.23,attack_t)*(1.0-smoothstep(0.23,0.38,attack_t))
 
 
 func _draw_claw() -> void:
 	var active := attack_t <= 0.16
 	var charge := _claw_charge()
-	var swipe := clampf(1.0 - attack_t / 0.16, 0.0, 1.0) if active else 0.0
+	var swipe := _swipe_pose()
 	InkR.save()
 	InkR.t_scale(float(facing), 1.0)
-	InkR.srand(713 + int(attack_t * 100.0))
-	if active:
-		# The paw is the base of three distinct talons. Wide talon roots overlap
-		# the paw, so the claw is one silhouette instead of floating sticks.
-		var paw := Vector2(24.0 + 4.0 * swipe, -12.0 - 1.5 * swipe)
-		InkR.poly([Vector2(29.0, -9.5), Vector2(30.0, -11.0), paw], 3.0, INK, 0.95, 0.35)
-		InkR.blob(29.0, -9.5, 2.2, INK, null, 1.0, 0.95, 0.3, 10, 0.1)
-		for i in 3:
-			var a0 := -0.92 + float(i) * 0.30
-			var a1 := a0 + 0.84
-			var radius := 7.0 + float(i) * 1.0
-			InkR.taper_arc(paw.x, paw.y, radius, a0, a1, 5.8, 0.7,
-				INK, 0.95, 0.5)
-			InkR.taper_arc(paw.x, paw.y, radius + 2.2, a0 + 0.18, a1,
-				0.7, 0.2, RED, 0.55, 0.3)
-		InkR.blob(paw.x, paw.y, 4.2, INK, null, 1.0, 0.98, 0.3, 10, 0.1)
-		InkR.blob(paw.x + 0.8, paw.y - 0.3, 1.6, RED_DARK, null, 1.0, 0.9, 0.2, 8, 0.1, false)
-		InkR.line(paw.x - 1.2, paw.y - 2.0, paw.x + 1.6, paw.y - 2.6,
-			0.7, CREAM, 0.6, 0.1)
-		for i in 2:
-			var da := -0.75 + float(i) * 0.55
-			var dr := 16.0 + float(i) * 4.0
-			InkR.blob(paw.x + cos(da) * dr, paw.y + sin(da) * dr, 1.0 - float(i) * 0.2,
-				RED, null, 1.0, 0.5 * (1.0 - swipe * 0.4), 0.2, 8, 0.1, false)
-	else:
-		# Cocked paw above the snout; a visible arm carries the silhouette.
-		var lift := 7.0 * charge
-		var paw := Vector2(27.0, -15.0 - lift)
-		InkR.poly([Vector2(29.5, -9.5), Vector2(31.0, -14.0), paw + Vector2(0.4, 1.2)],
-			3.0, INK, 0.95, 0.35)
-		InkR.blob(29.5, -9.5, 2.3, INK, null, 1.0, 0.95, 0.3, 10, 0.1)
-		for i in 3:
-			var a0 := -1.22 + float(i) * 0.24
-			var a1 := a0 + 0.76
-			var radius := 6.5 + float(i) * 1.0
-			InkR.taper_arc(paw.x, paw.y, radius, a0, a1, 4.8, 0.6,
-				INK, 0.95, 0.5)
-			InkR.taper_arc(paw.x, paw.y, radius + 1.8, a0 + 0.16, a1,
-				0.6, 0.2, RED, 0.55, 0.3)
-		InkR.blob(paw.x, paw.y, 3.5, INK, null, 1.0, 0.98, 0.3, 10, 0.1)
-		InkR.circle(paw.x, paw.y, 4.0 + charge * 2.0, null, RED, 0.9,
-			0.12 + charge * 0.26, 0.4, 14)
-		# A low dust tick shows the footprint of the incoming swipe.
-		InkR.line(20.0, 19.0, 41.0, 19.0, 1.3, RED, 0.14 + charge * 0.34, 0.8)
-		if parryable_melee and attack_t <= 0.28:
-			CombatFx.parry_glint(self, Vector2(29.0, -15.0 - lift))
+	var paw := Vector2(15 + charge*10 + swipe*25, 13 - charge*6 - swipe*4)
+	InkR.line(9,13,paw.x,paw.y,4.5,INK,1,0.25)
+	InkR.circle(paw.x,paw.y,4,INK,null,1,1,0.15,12,false)
+	for i in 2:
+		var y := paw.y + i*4 - 2
+		InkR.taper_arc(paw.x,y,8,-1.4,0.35,4,0.6,RED if active else INK,maxf(swipe,charge),0.2)
 	InkR.restore()
+	if parryable_melee and not active and attack_t <= 0.28:
+		CombatFx.parry_glint(self,Vector2(facing*paw.x,paw.y))

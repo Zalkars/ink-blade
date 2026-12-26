@@ -15,10 +15,15 @@ const SHIMMER_STEP := 140.0
 
 var _zones: Array[Dictionary] = []
 var _time := 0.0
+var _depth := Node2D.new()
 
 
 func _init() -> void:
 	z_index = 1
+	# Keep deep ink behind actors. Only the surface wash tints their silhouettes.
+	_depth.z_index = -2
+	_depth.draw.connect(_draw_depth)
+	add_child(_depth)
 
 
 ## Каждая запись: id, x, y (поверхность), w, h (расстояние от поверхности до дна).
@@ -39,7 +44,7 @@ func setup(specs: Array) -> void:
 			"bottom": top + float(spec.get("h", 0.0)),
 		})
 	set_process(not _zones.is_empty())
-	queue_redraw()
+	_refresh_water()
 
 
 ## Текущая высота поверхности зоны; для неизвестной зоны — INF (воды нет).
@@ -56,7 +61,7 @@ func set_surface(zone_id: String, y: float) -> void:
 	zone.surface = y
 	zone.target = y
 	zone.rate = 0.0
-	queue_redraw()
+	_refresh_water()
 
 
 ## Плавно ведёт поверхность к `y`; `seconds` — время на путь от текущего уровня.
@@ -74,7 +79,7 @@ func lower(zone_id: String, px: float) -> void:
 	if zone.is_empty() or px <= 0.0:
 		return
 	zone.surface = minf(float(zone.surface) + px, float(zone.bottom))
-	queue_redraw()
+	_refresh_water()
 
 
 ## Глубина точки ниже поверхности: больше нуля — точка в воде.
@@ -93,7 +98,20 @@ func _process(delta: float) -> void:
 		var goal := float(zone.target)
 		if current != goal:
 			zone.surface = move_toward(current, goal, float(zone.rate) * delta)
+	_refresh_water()
+
+
+func _refresh_water() -> void:
 	queue_redraw()
+	_depth.queue_redraw()
+
+
+func _draw_depth() -> void:
+	for zone in _zones:
+		var top := float(zone.surface)
+		var height := float(zone.bottom) - top
+		if height > 0.0:
+			_depth.draw_rect(Rect2(zone.x0, top, zone.x1 - zone.x0, height), Color(FILL, 0.48))
 
 
 func _draw() -> void:
@@ -104,7 +122,7 @@ func _draw() -> void:
 			continue
 		var x0 := float(zone.x0)
 		var x1 := float(zone.x1)
-		draw_rect(Rect2(x0, top, x1 - x0, bottom - top), Color(FILL, 0.6))
+		draw_rect(Rect2(x0, top, x1 - x0, bottom - top), Color(FILL, 0.20))
 		var crest := PackedVector2Array()
 		var x := x0
 		while x < x1:

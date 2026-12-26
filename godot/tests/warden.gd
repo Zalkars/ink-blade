@@ -112,8 +112,12 @@ func test_boss_flow() -> void:
 	warden.open_core(4.0)
 	warden.hit(10, 1)
 	check(warden.hp == 12 and warden.phase == 2 and phase_changes == 1, "12 HP starts phase two exactly once")
-	check(warden.valves[0].hp == 1 and warden.valves[1].hp == 1 and not warden.core_open,
-		"phase two resets valves and closes the core")
+	check(warden.valves[0].hp == 0 and not warden.core_open and warden.state == Warden.State.WINDUP_WAVE,
+		"phase two warns before the counterattack and closes the core")
+	warden._think(warden.windup)
+	check(warden.wave_again > 0.0, "transition schedules a second wave")
+	warden._tick_timers(warden.valve_reset_t)
+	check(warden.valves[0].hp == 1 and warden.valves[1].hp == 1, "valves return after the counterattack")
 	warden.valves[2].hit(1, 1)
 	check(is_equal_approx(warden.stun_t, 2.0) and is_equal_approx(warden.core_t, 2.0),
 		"phase two valve stuns and opens core for 2 s")
@@ -147,6 +151,11 @@ func test_attacks() -> void:
 	warden._spawn_wave(1.0)
 	check(room.get_child_count() == before + 1, "wave spawns into the room")
 
+	var wave := room.get_child(-1) as InkWave
+	check(is_equal_approx(wave.global_position.y + InkWave.RADIUS, FLOOR_Y), "wave rests above the arena floor")
+	var time := warden._t
+	warden._tick_timers(0.1)
+	check(warden._t > time, "warden visual clock advances")
 	warden.phase = 2
 	before = room.get_child_count()
 	warden.state = Warden.State.WINDUP_WAVE
@@ -156,6 +165,15 @@ func test_attacks() -> void:
 	check(room.get_child_count() == before + 2, "second phase two wave follows after 1.2 s")
 
 	warden.phase = 1
+	for v in warden.valves:
+		check(v.position.x < 5800.0, "valve is on the accessible side of the sluice door")
+		v.hit(1, 1)
+	warden._tick_timers(Warden.VALVE_WINDOW + 0.01)
+	check(not warden.core_open and warden.valve_reset_t > 0, "spent valves recharge after the opening")
+	warden._tick_timers(Warden.VALVE_RESET)
+	check(warden.valves.all(func(v): return v.hp == 1), "missing all windows cannot softlock the fight")
+	warden.on_parried(0.5)
+	check(warden.core_open and warden.core_t > 1, "parry offers a close range counterattack")
 	player.hp = 5
 	player.global_position = Vector2(5000.0, FLOOR_Y)
 	warden.state = Warden.State.WINDUP_GEYSER
@@ -173,6 +191,62 @@ func test_attacks() -> void:
 	warden.chain_t = 0.5
 	warden._tick_chain(1.0 / 60.0)
 	check(is_equal_approx(player.velocity.y, 0.0), "chain does not drag a player already in the ink")
+
+
+func _fight(weapon: String) -> void:
+	var arena := preload("res://scenes/level/ch02_cistern.tscn").instantiate() as Level
+	add_child(arena)
+	var boss := arena.boss as Warden
+	for enemy in arena.enemies.duplicate():
+		if enemy != boss:
+			arena.enemies.erase(enemy)
+			enemy.queue_free()
+	var p := preload("res://scenes/actors/player.tscn").instantiate() as Player
+	p.position = Vector2(4520, FLOOR_Y - 23)
+	arena.add_child(p)
+	p.unlock_weapon("weapon.brush", false)
+	p.equip_weapon(weapon)
+	arena.bind_player(p)
+	var ticks := 0
+	var last_hp := boss.hp
+	var hits := 0
+	while ticks < 5400 and not p.dead and not boss.dead:
+		await get_tree().physics_frame
+		ticks += 1
+		var goal := boss.position.x - 56 if boss.core_open else 4510.0
+		CTL.move_x = signf(goal - p.position.x) if absf(goal - p.position.x) > 8 else 0.0
+		CTL.edge.jump = false
+		for child in arena.get_children():
+			if child is InkWave and p.is_on_floor() and absf(child.position.x - p.position.x) < 124 and (p.position.x - child.position.x) * child.velocity.x > 0:
+				CTL.edge.jump = true
+		if absf(goal - p.position.x) > 182 and p.is_on_floor() and not CTL.edge.jump:
+			p.facing = int(signf(goal - p.position.x))
+			p._try_dash()
+		if boss.core_open:
+			p.facing = 1 if boss.position.x > p.position.x else -1
+			if absf(boss.position.x - p.position.x) < 84:
+				p._try_attack()
+		elif absf(p.position.x - 4510) < 12:
+			if boss.valves[1].hp > 0:
+				p.facing = -1
+				p._try_attack()
+			elif boss.valves[0].hp > 0:
+				if p.is_on_floor() and p.position.y > 750:
+					CTL.edge.jump = true
+				elif p.position.y < 688:
+					p.facing = -1
+					p._try_attack()
+			elif p.is_on_floor() and p.position.y < 740:
+				CTL.move_x = 1.0
+		if boss.hp < last_hp:
+			hits += 1
+			last_hp = boss.hp
+	print("CISTERN_FIGHT ", weapon, " seconds=", ticks / 120.0, " hits=", hits, " hp=", p.hp, " boss=", boss.hp)
+	check(boss.dead and not p.dead, weapon + " wins through physical valve hits and core strikes")
+	CTL.move_x = 0.0
+	CTL.edge.jump = false
+	arena.queue_free()
+	await get_tree().physics_frame
 
 
 func _ready() -> void:
@@ -198,6 +272,18 @@ func _ready() -> void:
 	test_boss_flow()
 	test_attacks()
 
+	player.global_position = Vector2(5310.0, FLOOR_Y - 23.0)
+	player.iframes = 0.0
+	player.hp = 5
+	for i in 50:
+		await get_tree().physics_frame
+		if player.hp < 5:
+			break
+	check(player.hp == 4, "a travelling wave reaches a standing player")
+	room.queue_free()
+	await get_tree().physics_frame
+	await _fight("weapon.brush")
+	await _fight("weapon.blade")
 	print("WARDEN: %d checks, %d failures" % [checks, failures])
 	if failures == 0:
 		print("WARDEN_RESULT=OK (%d checks)" % checks)

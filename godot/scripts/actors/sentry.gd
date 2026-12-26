@@ -42,6 +42,7 @@ var muzzle_t := 0.0
 var blink_t := 2.4
 var _visual = preload("res://scripts/visuals/sentry_visual.gd").new(null, -20.0, -20.0)
 var _wob := 0.0
+var _gaze := Vector2.RIGHT
 var recoil_t := 0.0
 var shot_dir := Vector2.RIGHT
 
@@ -85,6 +86,8 @@ func _physics_process(delta: float) -> void:
 	if dead:
 		return
 	_wob += delta
+	if is_instance_valid(target) and not target.dead:
+		_gaze = _gaze.lerp(to_local(target.global_position).normalized(),1-exp(-12*delta))
 	recoil_t = maxf(0.0, recoil_t - delta)
 	muzzle_t = maxf(0.0, muzzle_t - delta)
 	hit_t = maxf(0.0, hit_t - delta)
@@ -99,8 +102,11 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var desired := anchor + Vector2(0.0, sin(_wob * 1.8) * HOVER_AMPLITUDE)
-	var in_range := target != null and not target.dead \
-		and target.global_position.distance_to(global_position) < chase_range
+	var in_range := _in_range()
+	if not in_range:
+		# Never resume a half-fired volley as soon as the player returns.
+		burst_left = 0
+		shoot_t = maxf(shoot_t, _charge_time())
 	if in_range:
 		desired.x = target.global_position.x
 		if burst_left > 0:
@@ -181,29 +187,58 @@ func hit(damage: int, from_dir: int, knock: float = KNOCKBACK, raw := false, _he
 		queue_free()
 
 
+func _charge_time() -> float:
+	return 0.55 * Difficulty.telegraph_scale
+
+
+func _in_range() -> bool:
+	return is_instance_valid(target) and not target.dead and global_position.distance_squared_to(target.global_position) < chase_range * chase_range
+
+
+# Draw outside recoil and hurt transforms so the reticle stays on the player.
+func _draw_aim() -> void:
+	var point := to_local(target.global_position)
+	var dir := point.normalized()
+	var k := clampf(1.0 - shoot_t / _charge_time(), 0.0, 1.0)
+	if point.length() > 42:
+		draw_dashed_line(dir * 23, point - dir * 16, Color(RED, 0.34 + 0.4 * k), 1.6, 6, true)
+		for angle in BURST_FAN:
+			var ray := dir.rotated(angle)
+			draw_line(ray * 26, ray * minf(82, point.length() - 12), Color(RED, 0.42 + 0.4 * k), 1.6, true)
+	for i in 4:
+		var a := i * PI * 0.5 + 0.24
+		var radius := 23.0 - 10.0 * k
+		draw_arc(point, radius, a, a + 1.08, 8, Color("#f1e6d0", 0.8), 4, true)
+		draw_arc(point, radius, a, a + 1.08, 8, RED, 2, true)
+
+
 func _draw() -> void:
+	var aiming := stun_t <= 0.0 and burst_left == 0 and shoot_t < _charge_time() and _in_range()
+	if aiming:
+		_draw_aim()
 	# The chapter spans 14,080 px; distant actors need no ink draw commands.
 	if not get_viewport_rect().grow(120.0).has_point(get_global_transform_with_canvas().origin):
 		return
 	InkR.init_static()
 	InkR.set_canvas(self)
 	InkR.begin_frame(_wob)
-	var can_aim := is_instance_valid(target) and not target.dead
-	if can_aim:
-		_visual.look_pos = to_local(target.global_position)
+	_visual.look_pos = _gaze*100
+	_visual.lid = sin(PI*clampf(-blink_t/0.12,0,1))
 	_visual.t = _wob
 	_visual.hurt_t = hit_t
 	_visual.hp = hp
 	_visual.max_hp = max_hp
 	_visual.pip_t = 0.7
-	_visual.charging = can_aim and burst_left == 0 and shoot_t < 0.55
-	_visual.charge = clampf(0.55 - shoot_t, 0.0, 0.55)
-	_visual.blink = blink_t < 0.0
+	_visual.charging = aiming
+	_visual.charge = 0.55 * clampf(1.0 - shoot_t / _charge_time(), 0.0, 1.0) if aiming else 0.0
 	_visual.muzzle = muzzle_t / 0.12
 	_visual.shot_dir = shot_dir
 	InkR.save()
-	InkR.t_translate(-shot_dir.x * recoil_t * 30, -shot_dir.y * recoil_t * 30)
-	InkR.t_scale(1.0 + recoil_t * 0.4, 1.0 - recoil_t * 0.3)
+	var recoil := clampf(1-recoil_t/0.22,0,1)
+	var kick: float = sin(recoil*PI*1.65)*pow(1-recoil,2.0)*2.1
+	var compression: float = 0.11*kick - _visual.charge*0.09
+	InkR.t_translate(-shot_dir.x*kick*7,-shot_dir.y*kick*7)
+	InkR.t_scale(1+compression,1-compression)
 	_visual.draw()
 	InkR.restore()
 	if marked_t > 0.0:

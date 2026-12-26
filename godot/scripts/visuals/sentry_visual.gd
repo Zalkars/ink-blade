@@ -15,7 +15,7 @@ var charge := 0.0
 var charging := false
 var anchor_x := 0.0
 var look_pos := Vector2(100.0, 0.0)
-var blink := false
+var lid := 0.0
 var muzzle := 0.0
 var shot_dir := Vector2.RIGHT
 
@@ -44,13 +44,13 @@ func draw() -> void:
 	var flash := hurt_t > 0.0 and int(hurt_t * 50.0) % 2 == 0
 	var fill := ink.RED if flash else ink.CREAM
 
-	ink.ellipse_shadow(cx(), y + h + 4.0, 17.0, 4.2, 0.16)
+	ink.ellipse_shadow(cx(), cy() + 35.0, 17.0, 4.2, 0.16)
 	for i in range(4):
 		var ox := -15.0 + float(i) * 10.0
 		var ph := t * 2.2 + float(i) * 1.4
-		var sway2 := sin(ph) * 4.0
-		var knee := Vector2(cx() + ox * 1.15 + sway2, cy() + 27.0)
-		var foot := Vector2(cx() + ox * 1.35 + sway2 * 1.3, cy() + 40.0)
+		var sway2 := sin(ph) * 3.0 - shot_dir.x*muzzle*5
+		var knee := Vector2(cx() + ox * 1.6 + sway2, cy() + 22.0 + cos(ph)*2 - charge*6)
+		var foot := Vector2(cx() + ox * 1.85 + sway2, cy() + 34.0 - maxf(0,sin(ph))*3 + muzzle*4)
 		ink.poly([Vector2(cx() + ox, cy() + 10.0), knee, foot],
 			2.6, ink.INK, 0.92, 0.5)
 		ink.line(foot.x - 2.4, foot.y, foot.x + 3.0, foot.y, 2.0, ink.INK, 0.92, 0.2)
@@ -65,43 +65,28 @@ func draw() -> void:
 			ink.arc(cx(), cy(), 23.0 + (1.0 - k) * 8.0, a0, a0 + 1.25,
 				1.6, ink.RED, 0.26 + k * 0.5, 0.5)
 		ink.restore()
-		var ax := atan2(look_pos.y - cy(), look_pos.x - cx())
-		ink.line(cx() + cos(ax) * 22.0, cy() + sin(ax) * 22.0, look_pos.x, look_pos.y,
-			1.3, ink.RED, 0.16 + k * 0.3, 0.0, [4.0, 9.0])
-		# The red aiming point from the art brief: a dot, four ticks and a pulse.
-		var reticle := look_pos
-		var pulse := 4.5 + sin(t * 9.0) * 1.2 + k * 1.5
-		ink.circle(reticle.x, reticle.y, pulse, Color(ink.RED, 0.18), ink.RED, 1.1, 0.7, 0.3, 10)
-		ink.blob(reticle.x, reticle.y, 1.8, ink.RED_BRIGHT, null, 1.0, 0.9, 0.2, 8, 0.1, false)
-		for i in 4:
-			var an := float(i) * TAU / 4.0 + PI / 4.0
-			ink.line(reticle.x + cos(an) * (pulse + 2.0), reticle.y + sin(an) * (pulse + 2.0),
-				reticle.x + cos(an) * (pulse + 6.0), reticle.y + sin(an) * (pulse + 6.0),
-				1.0, ink.RED, 0.55, 0.3)
 
 	ink.srand(int(anchor_x))
 	ink.blob(cx(), cy(), 21, fill, ink.INK, 2.2, 1.0, 0.85, 16, 0.08)
-	ink.hatch(ink.circle_pts(cx(), cy(), 20, 14), 9.0, 0.06)
-
-	var ex := cx() + clampf((look_pos.x - cx()) * 0.06, -5.0, 5.0)
-	var ey := cy() + clampf((look_pos.y - cy()) * 0.06, -4.0, 4.0)
-	ink.blob(ex, ey, 10.5, ink.CREAM, ink.INK, 1.8, 1.0, 0.5, 11)
-	if blink:
-		ink.line(ex - 8.0, ey + 0.4, ex + 8.0, ey - 0.4, 3.4, ink.INK, 0.95, 0.3)
-		ink.line(ex - 5.0, ey - 2.2, ex + 5.0, ey - 2.6, 0.9, ink.CREAM, 0.65, 0.2)
+	ink.line(cx()-15, cy()-2, cx()-9, cy()+6, 1.5, ink.INK, 0.21, 0.2)
+	var gaze := (look_pos - Vector2(cx(),cy())).limit_length(1)
+	var ex := cx() + gaze.x * 6
+	var ey := cy() + gaze.y * 6
+	ink.save()
+	ink.t_translate(ex,ey)
+	ink.t_scale(1,maxf(0.1,1-lid))
+	ink.t_translate(-ex,-ey)
+	if lid>0.88:
+		ink.line(ex - 10, ey, ex + 10, ey, 3, ink.INK, 1, 0.2)
 	else:
-		ink.circle(ex, ey, 7.4, null, ink.rgba(23, 19, 15, 90), 0.9, 0.8, 0.4, 12)
-		ink.blob(ex, ey, 5.4 + charge * 4.0, ink.RED_BRIGHT if charging else ink.RED,
-			null, 2.0, 1.0, 0.3, 11, 0.11, false)
-		ink.blob(ex, ey, 2.2 + charge * 0.8, ink.INK, null, 2.0, 1.0, 0.2, 10, 0.13, false)
-		ink.blob(ex - 0.9, ey - 1.3, 0.9, ink.CREAM, null, 1.0, 0.9, 0.1, 6, 0.1, false)
+		ink.circle(ex, ey, 12, ink.PAPER_LIGHT, ink.INK, 2.3, 1, 0.3, 20)
+		ex += gaze.x * 3
+		ey += gaze.y * 3
+		ink.circle(ex, ey, 6.7 + charge * 3, ink.RED_BRIGHT if charging else ink.RED, null, 1, 1, 0.2, 16, false)
+		ink.circle(ex, ey, 4, ink.INK, null, 1, 1, 0.1, 14, false)
+		ink.circle(ex+1.6, ey-2, 1.45, ink.PAPER_LIGHT, null, 1, 1, 0.1, 9, false)
 
-	var tilt := -3.0 if charging else 0.0
-	ink.poly([
-		Vector2(ex - 8, ey - 11 + tilt), Vector2(ex, ey - 13),
-		Vector2(ex + 7, ey - 11 - tilt),
-	], 2.0, ink.INK, 1.0, 0.4)
-
+	ink.restore()
 	if muzzle > 0.0:
 		# A short, bright muzzle star on the body rim, in the actual shot direction.
 		var mx := cx() + shot_dir.x * 23.0

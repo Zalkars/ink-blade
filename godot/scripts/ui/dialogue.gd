@@ -112,7 +112,12 @@ func _draw() -> void:
 	InkR.begin_frame(_t)
 
 	var vp := get_viewport_rect().size
-	var panel_h := 232.0
+	var line: Dictionary = lines[index]
+	var text := L10N.t(String(line.get("text", "")))
+	var body_width := minf(980.0, size.x - 184.0)
+	var left := (size.x - body_width) * 0.5 + 25.0
+	var body_height := FONT_TEXT.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, body_width, 23).y
+	var panel_h := maxf(160.0, 114.0 + body_height)
 	var panel_y := size.y - panel_h
 	var top_in_vp := position.y + panel_y
 
@@ -126,20 +131,43 @@ func _draw() -> void:
 
 	InkR.srand(510 + index)
 	InkR.line(24.0, panel_y + 12.0, size.x - 24.0, panel_y + 12.0, 1.0, InkR.rgba(23, 19, 15, 42), 1.0, 0.5)
-	_draw_scribe(Vector2(64.0, panel_y + 66.0))
+	var portrait := Vector2(left - 66, panel_y + 72)
+	draw_circle(portrait, 42, Color(RED, 0.08))
+	draw_arc(portrait, 43, 0.2, TAU - 0.25, 48, RED, 1.8, true)
+	if dialogue_id == "valve_note":
+		draw_rect(Rect2(portrait - Vector2(18, 24), Vector2(36, 48)), INK, false, 2)
+		for i in 4:
+			var start := portrait + Vector2(-11, i * 8 - 14)
+			draw_line(start, start + Vector2(22 if i < 3 else 14, 0), INK, 2)
+		draw_circle(portrait + Vector2(14, 18), 7, RED)
+	elif line.get("speaker", "") == "dialogue.apprentice.name":
+		draw_circle(portrait + Vector2(0, -12), 15, INK)
+		draw_circle(portrait + Vector2(-14, -23), 7, INK)
+		draw_arc(portrait + Vector2(0, 27), 23, PI, TAU, 22, INK, 9, true)
+		draw_line(portrait + Vector2(-16, 5), portrait + Vector2(16, 9), RED, 6, true)
+		draw_line(portrait + Vector2(7, 9), portrait + Vector2(20, 26), RED, 5, true)
+	elif dialogue_id in ["keeper_gate", "binding", "vault_whispers"]:
+		for i in 3:
+			draw_arc(portrait, 10 + 8 * i, i * 2.0, i * 2.0 + 4.8, 24, RED, 4.0, true)
+		draw_circle(portrait, 4, INK)
+	else:
+		_draw_scribe(portrait)
 
-	var line: Dictionary = lines[index]
 	var speaker := L10N.t(String(line.get("speaker", "")))
 	if not speaker.is_empty():
-		draw_string(FONT_BOLD, Vector2(114.0, panel_y + 46.0), speaker,
+		draw_string(FONT_BOLD, Vector2(left, panel_y + 47.0), speaker,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 18, RED)
-	var text := L10N.t(String(line.get("text", "")))
-	draw_multiline_string(FONT_TEXT, Vector2(114.0, panel_y + 88.0), text,
-		HORIZONTAL_ALIGNMENT_LEFT, size.x - 184.0, 22, 4, INK)
-
-	draw_string(FONT_TEXT, Vector2(40.0, size.y - 20.0),
-		"%d / %d" % [index + 1, lines.size()],
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 13, GRAY)
+	draw_multiline_string(FONT_TEXT, Vector2(left, panel_y + 84.0), text,
+		HORIZONTAL_ALIGNMENT_LEFT, body_width, 23, -1, INK)
+	var y := size.y - 24
+	draw_string(FONT_BOLD, Vector2(left, y + 5), "%d / %d" % [index + 1, lines.size()],
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 15, GRAY)
+	var step := (body_width - 100) / lines.size()
+	for i in lines.size():
+		var x := left + 62 + i * step
+		draw_line(Vector2(x, y), Vector2(x + step - 6, y), RED if i <= index else Color(INK, 0.2), 2)
+	var tip := Vector2(left + body_width, y)
+	draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-13, -8), tip + Vector2(-13, 8)]), RED)
 
 
 ## Маленький силуэт Переписчика в чернильном стиле.

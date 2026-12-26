@@ -4,7 +4,7 @@ extends CharacterBody2D
 ## Смотритель Шлюза — мини-босс главы II (ch02_cistern).
 ## Арена 1600×960: по полу медленно поднимаются чернила. Три клапана на стенах:
 ## удар по клапану опускает воду на четверть глубины, оглушает босса и открывает
-## ядро на время окна. Клапан открывается один раз за фазу.
+## ядро на время окна. После закрытия ядра насосы перезаряжаются.
 ##
 ## Атаки: волна из шлюза (прыжок или парирование), гейзер (круг под игроком,
 ## затем столб), цепь (тянет игрока к воде; рывок и парирование не помогают).
@@ -31,7 +31,7 @@ const SURFACE_START := 780.0
 const RISE_TARGET := 700.0
 const RISE_TIME := 90.0
 const RESUME_TIME := 45.0
-const VALVE_POS := [Vector2(4460.0, 640.0), Vector2(4460.0, 768.0), Vector2(5940.0, 640.0)]
+const VALVE_POS := [Vector2(4460.0, 640.0), Vector2(4460.0, 768.0), Vector2(5560.0, 650.0)]
 const VALVE_WINDOW := 3.0
 const VALVE_WINDOW_PHASE_TWO := 2.0
 
@@ -56,25 +56,8 @@ const RED_DARK := Color("#651419")
 const BONE := Color("#d9cdb8")
 const PAPER := Color("#f1e6d0")
 
-static var _robe := PackedVector2Array([
-	Vector2(-30.0, 22.0), Vector2(-34.0, 0.0), Vector2(-33.0, -28.0), Vector2(-28.0, -58.0),
-	Vector2(-20.0, -70.0), Vector2(20.0, -70.0), Vector2(28.0, -58.0), Vector2(33.0, -28.0),
-	Vector2(34.0, 0.0), Vector2(30.0, 22.0), Vector2(18.0, 28.0), Vector2(9.0, 20.0),
-	Vector2(0.0, 30.0), Vector2(-9.0, 20.0), Vector2(-18.0, 28.0),
-])
-static var _robe_outline := _closed_outline(_robe)
-static var _pauldron_l := PackedVector2Array([
-	Vector2(-34.0, -70.0), Vector2(-46.0, -60.0), Vector2(-42.0, -40.0),
-	Vector2(-28.0, -44.0), Vector2(-26.0, -66.0),
-])
-static var _pauldron_r := PackedVector2Array([
-	Vector2(34.0, -70.0), Vector2(46.0, -60.0), Vector2(42.0, -40.0),
-	Vector2(28.0, -44.0), Vector2(26.0, -66.0),
-])
-static var _hood := PackedVector2Array([
-	Vector2(-16.0, -70.0), Vector2(16.0, -70.0), Vector2(19.0, -84.0),
-	Vector2(12.0, -100.0), Vector2(-12.0, -100.0), Vector2(-19.0, -84.0),
-])
+const BODY := preload("res://assets/illustrations/warden.svg")
+const GEYSER := preload("res://assets/illustrations/geyser.svg")
 static var _ellipse_cos := PackedFloat64Array()
 static var _ellipse_sin := PackedFloat64Array()
 
@@ -92,6 +75,7 @@ var engaged := false
 var dead := false
 var core_open := false
 var core_t := 0.0
+var core_duration := 0.0
 var stun_t := 0.0
 var target: Player
 ## Вода уровня: WaterZones (API: surface, lower, set_target, contains). Выставляет уровень.
@@ -112,10 +96,15 @@ var puddle_x := 0.0
 var puddle_tele := 0.0
 var puddle_live := 0.0
 var puddle_tick := 0.0
+var valve_reset_t := 0.0
+const VALVE_RESET := 4.0
 var wave_again := 0.0
 var wave_dir := 1.0
 var _attack_index := 0
 var _t := 0.0
+var _stride := 0.0
+var _release := 0.0
+var _last_hand := Vector2.ZERO
 
 var min_x := ARENA_X + 300.0
 var max_x := ARENA_X + ARENA_W - 240.0
@@ -150,6 +139,7 @@ func configure(def: EntityDef, overrides: Dictionary = {}) -> void:
 
 
 func _ready() -> void:
+	z_index = -1 # Keep the player visible inside the spray.
 	collision_layer = 4
 	collision_mask = 1
 	var lvl := get_parent()
@@ -202,7 +192,7 @@ func _engage() -> void:
 	engaged = true
 	state = State.STALK
 	attack_cd = 1.4
-	if water != null:
+	if water != null and not core_open:
 		water.set_target(zone_id, RISE_TARGET, RISE_TIME)
 
 
@@ -211,6 +201,9 @@ func _has_target() -> bool:
 
 
 func _tick_timers(delta: float) -> void:
+	_t += delta
+	_stride += absf(velocity.x)*delta*0.091
+	_release = move_toward(_release,0.0,delta*3.5)
 	hit_t = maxf(0.0, hit_t - delta)
 	clang_t = maxf(0.0, clang_t - delta)
 	marked_t = maxf(0.0, marked_t - delta)
@@ -219,7 +212,13 @@ func _tick_timers(delta: float) -> void:
 		core_t = maxf(0.0, core_t - delta)
 		if core_t <= 0.0:
 			core_open = false
+			_resume_tide()
 			queue_redraw()
+	if valve_reset_t > 0.0 and not core_open:
+		valve_reset_t = maxf(0.0, valve_reset_t - delta)
+		if valve_reset_t <= 0.0:
+			_reset_valves()
+			SND.gate(true)
 	geyser_t = maxf(0.0, geyser_t - delta)
 	if wave_again > 0.0:
 		wave_again -= delta
@@ -268,15 +267,17 @@ func _begin_attack() -> void:
 			state_t = windup
 		1:
 			state = State.WINDUP_GEYSER
-			state_t = GEYSER_TELEGRAPH
+			state_t = GEYSER_TELEGRAPH * Difficulty.telegraph_scale
 			# Круг телеграфа фиксируется сразу: игрок видит, где ударит столб.
 			geyser_xs = _geyser_xs_now()
 		_:
 			state = State.WINDUP_CHAIN
-			state_t = CHAIN_TELEGRAPH
+			state_t = CHAIN_TELEGRAPH * Difficulty.telegraph_scale
 
 
 func _strike() -> void:
+	_last_hand = _hand_position()
+	_release = 1.0
 	match state:
 		State.WINDUP_WAVE:
 			_wave_strike()
@@ -288,10 +289,12 @@ func _strike() -> void:
 	state_t = RECOVER_TIME
 
 
+func _wave_direction() -> float:
+	return -1.0 if _has_target() and target.global_position.x < global_position.x else 1.0
+
+
 func _wave_strike() -> void:
-	var dir := 1.0
-	if _has_target() and target.global_position.x < global_position.x:
-		dir = -1.0
+	var dir := _wave_direction()
 	_spawn_wave(dir)
 	if phase == 2:
 		wave_dir = dir
@@ -299,9 +302,9 @@ func _wave_strike() -> void:
 
 
 func _spawn_wave(dir: float) -> void:
-	CombatFx.floor_mark(self, global_position + Vector2(dir * 40.0, 10.0), 1.3)
+	CombatFx.floor_mark(self, global_position + Vector2(dir * 40.0, 0.0), 1.3)
 	var wave := WAVE_SCENE.instantiate() as InkWave
-	wave.global_position = global_position + Vector2(dir * 40.0, 10.0)
+	wave.global_position = global_position + Vector2(dir * 40.0, -InkWave.RADIUS)
 	wave.velocity = Vector2(dir * InkWave.SPEED, 0.0)
 	wave.damage = damage
 	wave.source = self
@@ -390,19 +393,24 @@ func _surface() -> float:
 
 
 ## Клапан вызывает этот метод. Вода опускается на четверть глубины, босс оглушён,
-## ядро открыто на окно. Клапан открывается один раз за фазу (hp клапана).
+## ядро открыто на окно. Остальные клапаны остаются доступны.
 func valve_struck(valve: Valve, from_dir: int) -> void:
 	if dead:
 		return
-	var lower_px := 0.25 * (FLOOR_Y - _surface())
+	var lower_px := maxf(0.0, 0.25 * (FLOOR_Y - _surface()))
 	if water != null:
 		water.lower(zone_id, lower_px)
-		water.set_target(zone_id, RISE_TARGET, RESUME_TIME)
 	var window := VALVE_WINDOW if phase == 1 else VALVE_WINDOW_PHASE_TWO
+	# While the wheel spins the sluice continues draining, giving a dry approach.
+	if water != null:
+		water.set_target(zone_id, FLOOR_Y, 0.45)
+	# Each bank refills after a recovery cycle, even if a distant valve is unused.
+	valve_reset_t = VALVE_RESET
+	wave_again = 0.0
 	stun_t = window
 	chain_t = 0.0
 	state = State.STALK
-	attack_cd = window + 0.8
+	attack_cd = 0.8
 	velocity.x = from_dir * KNOCKBACK
 	open_core(window)
 	var at := valve.global_position
@@ -416,10 +424,17 @@ func valve_struck(valve: Valve, from_dir: int) -> void:
 func open_core(duration := VALVE_WINDOW) -> void:
 	core_open = true
 	core_t = duration
+	core_duration = duration
 	queue_redraw()
 
 
+func _resume_tide() -> void:
+	if water != null and valve_reset_t > 0.0:
+		water.set_target(zone_id, RISE_TARGET, RESUME_TIME)
+
+
 func _reset_valves() -> void:
+	valve_reset_t = 0.0
 	for valve in valves:
 		valve.hp = 1
 		valve.queue_redraw()
@@ -427,25 +442,35 @@ func _reset_valves() -> void:
 
 func _enter_phase_two() -> void:
 	phase = 2
+	_resume_tide()
 	core_open = false
 	core_t = 0.0
 	chain_t = 0.0
-	state = State.STAGGER
-	state_t = 1.0
-	_reset_valves()
+	# Release two waves before the pumps become available again.
+	stun_t = 0.0
+	wave_again = 0.0
+	_attack_index = 0
+	_begin_attack()
+	valve_reset_t = windup + WAVE_GAP + 1.0
+	for valve in valves:
+		valve.hp = 0
+		valve.queue_redraw()
 	puddle_x = _puddle_anchor()
-	puddle_tele = PUDDLE_TELEGRAPH
+	puddle_tele = PUDDLE_TELEGRAPH * Difficulty.telegraph_scale
 	puddle_live = 0.0
 	phase_changed.emit(2)
 
 
-## Парирование волны сбивает замах и даёт короткую паузу. Ядро не открывается.
+## Точное парирование даёт короткое окно рядом с боссом даже вдали от клапана.
 func on_parried(duration: float) -> void:
 	if dead:
 		return
-	stun_t = duration
+	stun_t = maxf(stun_t, duration)
+	if core_t < 1.15:
+		open_core(1.15)
+	wave_again = 0.0
 	state = State.RECOVER
-	state_t = RECOVER_TIME
+	state_t = maxf(RECOVER_TIME, core_t - stun_t)
 	velocity = Vector2.ZERO
 	queue_redraw()
 
@@ -492,6 +517,11 @@ func hit(amount: int, from_dir: int, knock: float = KNOCKBACK, raw := false, hea
 
 func _die() -> void:
 	dead = true
+	state = State.STALK
+	geyser_t = 0.0
+	puddle_live = 0.0
+	puddle_tele = 0.0
+	wave_again = 0.0
 	engaged = false
 	core_open = false
 	chain_t = 0.0
@@ -513,96 +543,126 @@ func _die() -> void:
 
 
 func _draw() -> void:
-	if not get_viewport_rect().grow(120.0).has_point(get_global_transform_with_canvas().origin):
+	# A geyser, tether or pool may still be on screen beside the player.
+	_draw_telegraphs()
+	if not get_viewport_rect().grow(180.0).has_point(get_global_transform_with_canvas().origin):
 		return
 	var flash := hit_t > 0.0 or clang_t > 0.0
-	var sway := sin(_t * 1.2) * 1.5
-	_draw_ellipse(Vector2(0.0, 2.0), 46.0, 8.0, Color(INK, 0.22))
-
-	# Ряса-цилиндр: шлюзовой механизм в платье, широкий низ.
-	draw_colored_polygon(_robe, RED_DARK if flash else INK)
-	draw_polyline(_robe_outline, Color(RED, 0.55), 2.0, true)
-	# Плечевые пластины с клапанными заклёпками.
-	draw_colored_polygon(_pauldron_l, BONE)
-	draw_colored_polygon(_pauldron_r, BONE)
-	# Капюшон и прорезь: вместо лица щель, из которой идёт свет, когда ядро открыто.
-	draw_colored_polygon(_hood, INK)
-	var eye := RED_BRIGHT if core_open else RED_DARK
-	draw_line(Vector2(-9.0 + sway * 0.3, -86.0), Vector2(9.0 + sway * 0.3, -86.0), eye, 2.5, true)
-
-	# Ядро на груди: круглый маховик с четырьмя спицами.
-	var core_center := Vector2(0.0, -48.0)
-	draw_circle(core_center, 13.0, PAPER)
-	draw_circle(core_center, 10.0, RED_BRIGHT if core_open else RED_DARK)
+	_draw_ellipse(Vector2.ZERO, 44, 6, Color(INK, 0.24))
+	var f := float(facing)
+	var gait := clampf(absf(velocity.x)/maxf(speed,1),0,1)
+	var step := sin(_stride)*gait
+	var sway := sin(_t*2)*0.013 + absf(step)*0.032 - 0.045*sin(_release*PI) - hit_t*0.25
+	var pose := Transform2D(Vector2(f,0),Vector2(step*0.04,1+sway),Vector2.ZERO)
+	draw_set_transform_matrix(pose)
+	var tint := Color.SALMON if flash else Color.WHITE
+	for side in [-1,1]:
+		var left_edge := -56 if side<0 else -2
+		var foot := Vector2(left_edge+side*cos(_stride)*7*gait,-15+minf(0,step*side*6))
+		draw_texture_rect_region(BODY,Rect2(foot,Vector2(54,18)),Rect2((left_edge+56)*5,520,270,90),tint)
+	draw_texture_rect_region(BODY,Rect2(-56,-119,108,104),Rect2(0,0,540,520),tint)
+	var hub := Vector2(1,-39)
+	draw_circle(hub, 19, INK, true, -1, true)
+	draw_circle(hub, 16, RED, true, -1, true)
+	draw_circle(hub, 13, RED_BRIGHT if core_open else RED_DARK, true, -1, true)
 	for i in 4:
-		var a := float(i) * TAU / 4.0
-		draw_line(core_center, core_center + Vector2(cos(a), sin(a)) * 10.0, PAPER, 1.6, true)
+		var axis := Vector2.UP.rotated(i * TAU / 4 + (_t*3 if core_open else 0.0))
+		draw_line(hub, hub + axis*14, PAPER if core_open else RED_BRIGHT, 3, true)
+	draw_circle(hub, 5, PAPER if core_open else INK, true, -1, true)
 	if core_open:
-		draw_arc(core_center, 17.0, 0.0, TAU, 24, Color(RED_BRIGHT, 0.5 + 0.5 * sin(_t * 9.0)), 2.0, true)
-
-	# Рука с клапанным ключом. В замахе тянется к игроку.
-	var shoulder := Vector2(float(facing) * 26.0, -62.0)
-	var hand := Vector2(float(facing) * 42.0, -20.0)
-	if state == State.WINDUP_WAVE or state == State.WINDUP_CHAIN:
-		hand = Vector2(float(facing) * 64.0, -40.0)
-	draw_line(shoulder, hand, INK, 10.0, true)
-	draw_circle(hand, 7.0, INK)
-	draw_line(hand, hand + Vector2(float(facing) * 14.0, -8.0), BONE, 2.0, true)
-
+		draw_arc(hub, 17, 0, TAU, 40, PAPER, 2.5, true)
+		draw_arc(hub, 21+sin(_t*7), 0, TAU, 40, RED_BRIGHT, 2, true)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	var hand := _hand_position()
+	var shoulder := pose*Vector2(32,-54)
+	draw_line(shoulder, hand, INK, 23, true)
+	draw_line(shoulder, hand, PAPER, 16, true)
+	var seam := (hand-shoulder).normalized().orthogonal()*9
+	var joint := shoulder.lerp(hand,0.42)
+	draw_line(joint-seam,joint+seam,INK,2.4,true)
+	if chain_t <= 0 and state != State.WINDUP_CHAIN:
+		for i in 2:
+			var link := hand + Vector2(sin(_t*3)*i*2,11+i*9)
+			draw_arc(link,5,0,TAU,14,INK,3,true)
+	draw_texture_rect(preload("res://assets/illustrations/fist.svg"),Rect2(hand-Vector2(13,15),Vector2(26,28)),false)
 	if phase == 2:
-		draw_line(Vector2(-20.0, -60.0), Vector2(-8.0, -24.0), Color(RED, 0.55), 2.0, true)
-		draw_line(Vector2(-8.0, -24.0), Vector2(-18.0, 12.0), Color(RED, 0.55), 2.0, true)
+		draw_arc(pose*hub,19,0,TAU,32,RED_BRIGHT,1.8,true)
 
-	_draw_telegraphs()
 	if marked_t > 0.0:
 		CombatMark.draw_slash(self, Vector2(-30.0, -90.0), Vector2(26.0, -30.0))
 	if stun_t > 0.0:
 		CombatFx.parry_outline(self, Vector2(80.0, 150.0))
 
 
-func _draw_telegraphs() -> void:
+func _hand_position() -> Vector2:
+	var lift := 0.0
 	if state == State.WINDUP_WAVE:
-		var a := 0.3 + 0.5 * (1.0 - clampf(state_t / maxf(windup, 0.01), 0.0, 1.0))
-		var dir := float(facing)
-		draw_line(Vector2(-150.0, 10.0), Vector2(150.0, 10.0), Color(INK, a * 0.8), 2.2, true)
-		for i in 4:
-			var x := dir * (40.0 + float(i) * 30.0)
-			draw_line(Vector2(x, 10.0), Vector2(x + dir * 9.0, 3.0), Color(RED, a), 2.4, true)
+		lift = 1.0 - state_t / maxf(windup, 0.01)
+	elif state == State.WINDUP_CHAIN:
+		lift = 1.0 - state_t / (CHAIN_TELEGRAPH * Difficulty.telegraph_scale)
+	elif chain_t > 0.0:
+		lift = 1.0
 	elif state == State.WINDUP_GEYSER:
-		var g := 1.0 - clampf(state_t / GEYSER_TELEGRAPH, 0.0, 1.0)
+		lift = 1.5 * (1.0 - state_t / (GEYSER_TELEGRAPH * Difficulty.telegraph_scale))
+	var step := sin(_stride)*clampf(absf(velocity.x)/maxf(speed,1),0,1)
+	var rest := Vector2(facing*(45+step*5),-30+sin(_t*2)*2)
+	if state==State.WINDUP_CHAIN or chain_t>0:
+		var pull := smoothstep(0,0.18,chain_t) if chain_t>0 else smoothstep(0,1,lift)
+		return rest.lerp(Vector2(facing*71,-50),pull)
+	if _release>0:
+		return rest.lerp(_last_hand,smoothstep(0,1,_release))
+	var reach := smoothstep(0,0.8,lift)
+	var slam := smoothstep(0.78,1.0,lift) if state==State.WINDUP_WAVE else 0.0
+	return rest.lerp(Vector2(facing*60,-72),reach).lerp(Vector2(facing*66,-13),slam)
+
+
+func _draw_telegraphs() -> void:
+	if state == State.WINDUP_WAVE or wave_again > 0.0:
+		var dir := wave_dir if wave_again > 0.0 else _wave_direction()
+		var k := 1.0 - (wave_again / WAVE_GAP if wave_again > 0.0 else state_t / maxf(windup, 0.01))
+		CombatFx.warning_path(self, Vector2(dir * 36, -8), Vector2(dir * 156, -8), k, 4)
+	if state == State.WINDUP_GEYSER or geyser_t > 0.0:
 		for gx in geyser_xs:
-			var c := to_local(Vector2(gx, FLOOR_Y))
-			draw_arc(c, 30.0 + 14.0 * (1.0 - g), 0.0, TAU, 28, Color(RED, 0.35 + 0.5 * g), 2.4, true)
-	elif state == State.WINDUP_CHAIN and _has_target():
-		var hand := Vector2(float(facing) * 64.0, -40.0)
-		var tp := to_local(target.global_position + Vector2(0.0, -30.0))
-		for i in 8:
-			var t0 := float(i) / 8.0
-			var t1 := (float(i) + 0.5) / 8.0
-			draw_line(hand.lerp(tp, t0), hand.lerp(tp, t1), Color(RED_BRIGHT, 0.6), 2.0, true)
-	if geyser_t > 0.0:
-		for gx in geyser_xs:
-			var base := to_local(Vector2(gx, FLOOR_Y))
-			var col := Rect2(base.x - GEYSER_HALF_W, base.y - GEYSER_HEIGHT, GEYSER_HALF_W * 2.0, GEYSER_HEIGHT)
-			draw_rect(col, Color(INK, 0.6 * geyser_t / GEYSER_TIME))
-			draw_rect(col, Color(RED, 0.7 * geyser_t / GEYSER_TIME), false, 2.0)
-	if chain_t > 0.0 and _has_target():
-		var start := to_local(Vector2(global_position.x + float(facing) * 64.0, global_position.y - 40.0))
-		draw_line(start, to_local(target.global_position + Vector2(0.0, -30.0)), RED_BRIGHT, 3.0, true)
-	if puddle_tele > 0.0 or puddle_live > 0.0:
-		var pl := to_local(Vector2(puddle_x, FLOOR_Y))
-		var pr := Rect2(pl.x - PUDDLE_HALF_W, pl.y - 20.0, PUDDLE_HALF_W * 2.0, 20.0)
-		if puddle_tele > 0.0:
-			draw_rect(pr, Color(RED, 0.3 + 0.3 * sin(_t * 12.0)), false, 2.0)
+			_draw_geyser(to_local(Vector2(gx, FLOOR_Y)))
+	if (state == State.WINDUP_CHAIN or chain_t > 0.0) and _has_target():
+		var hand := _hand_position()
+		var end := to_local(target.global_position)
+		if chain_t > 0.0:
+			draw_line(hand, end, INK, 5.0, true)
+			draw_dashed_line(hand, end, RED_BRIGHT, 3.0, 6.0, true)
+			draw_circle(end, 8.0, RED_BRIGHT, false, 3.0, true)
 		else:
-			draw_rect(pr, Color(INK, 0.85))
-			draw_rect(pr, Color(RED, 0.5), false, 2.0)
+			draw_dashed_line(hand, end, RED, 2.0, 8.0, true)
+			CombatFx.warning_path(self, end + Vector2.UP * 54, end + Vector2.UP * 20, 1.0 - state_t / (CHAIN_TELEGRAPH * Difficulty.telegraph_scale))
+	if puddle_tele > 0.0 or puddle_live > 0.0:
+		var center := to_local(Vector2(puddle_x, FLOOR_Y - 6))
+		if puddle_tele > 0.0:
+			_draw_ellipse(center, PUDDLE_HALF_W, 7, Color(RED, 0.38))
+			for side in [-1, 1]:
+				CombatFx.warning_path(self, center + Vector2(side * PUDDLE_HALF_W, 0), center, 1.0 - puddle_tele / (PUDDLE_TELEGRAPH * Difficulty.telegraph_scale), 2)
+		else:
+			_draw_ellipse(center, PUDDLE_HALF_W, 10, RED_BRIGHT)
+			_draw_ellipse(center, PUDDLE_HALF_W - 2, 8, INK)
+			for i in 7:
+				var k := fmod(_t * 1.6 + i * 0.37, 1.0)
+				draw_circle(center + Vector2((i - 3) * 24, -k * 22), 4.0 - k * 3, Color(RED_BRIGHT, 1.0 - k))
 
 
-static func _closed_outline(points: PackedVector2Array) -> PackedVector2Array:
-	var outline := points.duplicate()
-	outline.append(points[0])
-	return outline
+func _draw_geyser(base: Vector2) -> void:
+	var w := GEYSER_HALF_W
+	if geyser_t <= 0.0:
+		var k := 1.0 - state_t / (GEYSER_TELEGRAPH * Difficulty.telegraph_scale)
+		draw_rect(Rect2(base - Vector2(w, GEYSER_HEIGHT), Vector2(2 * w, GEYSER_HEIGHT)), Color(RED, 0.06 + k * 0.1))
+		for side in [-1, 1]:
+			var edge := base + Vector2(side * w, 0)
+			draw_dashed_line(edge, edge + Vector2.UP * GEYSER_HEIGHT, Color(RED, 0.75), 1.8, 10.0, true)
+		_draw_ellipse(base, w, 7, RED)
+		CombatFx.warning_path(self, base, base + Vector2.UP * (36.0 + 74.0 * k), k, 3)
+		return
+	var fade := clampf(geyser_t / GEYSER_TIME, 0, 1)
+	var height := GEYSER_HEIGHT * sqrt(fade)
+	_draw_ellipse(base, w, 7, Color(INK, fade))
+	draw_texture_rect(GEYSER, Rect2(base.x-w,base.y-height,w*2,height), false, Color(1,1,1,fade))
 
 
 func _draw_ellipse(center: Vector2, rx: float, ry: float, col: Color) -> void:
@@ -648,6 +708,12 @@ class Valve extends StaticBody2D:
 	func _draw() -> void:
 		var col := RED if hp > 0 else INK_SOFT
 		draw_rect(Rect2(-5.0, -28.0, 10.0, 56.0), INK)
+		draw_circle(Vector2.ZERO, 19.0, Color("#f1e6d0") if hp > 0 else Color("#867768"))
+		draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 28, INK, 2.0, true)
+		if hp <= 0:
+			draw_line(Vector2(-12, -12), Vector2(12, 12), INK, 4.0, true)
+			draw_line(Vector2(12, -12), Vector2(-12, 12), INK, 4.0, true)
+			return
 		draw_arc(Vector2.ZERO, 16.0, 0.0, TAU, 24, col, 4.0, true)
 		for i in 4:
 			var a := float(i) * TAU / 4.0

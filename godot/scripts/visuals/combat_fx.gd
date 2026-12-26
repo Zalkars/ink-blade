@@ -490,3 +490,21 @@ static func _decode_polygon(points, version: int) -> PackedVector2Array:
 		if not v.is_finite() or absf(v.x) > 100000.0 or absf(v.y) > 100000.0:
 			return PackedVector2Array()
 	return polygon
+
+
+## A moving nib shows direction. The pale keyline stays visible over ink and water.
+static func warning_path(canvas: Node2D, start: Vector2, end: Vector2, charge: float, count := 1) -> void:
+	var k := clampf(charge, 0.0, 1.0)
+	var axis := end - start
+	var dir := axis.normalized()
+	var side := dir.orthogonal()
+	var paper := Color("#fff0ce", 0.62 + 0.35 * k)
+	var red := Color(RED, 0.65 + 0.35 * k)
+	canvas.draw_line(start, end, paper, 4.0, true)
+	canvas.draw_line(start, end, red, 1.6, true)
+	for i in count:
+		var tip := start + axis * ((float(i) + 0.58 + 0.42 * k) / count)
+		var back := tip - dir * (6.0 + k * 3.0)
+		var points := PackedVector2Array([back + side * 5.0, tip, back - side * 5.0])
+		canvas.draw_polyline(points, paper, 5.0, true)
+		canvas.draw_polyline(points, red, 2.6, true)

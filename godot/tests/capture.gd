@@ -74,6 +74,8 @@ func _ready() -> void:
 	flow.console.execute("warp 13000 520")
 	flow.console.close()
 	await _wait(70)
+	await _finish_dialogues(flow)
+	await _wait(24)
 	var keeper = flow.level.boss
 	if keeper != null and is_instance_valid(keeper):
 		keeper.open_seal(3.0)
@@ -114,7 +116,63 @@ func _ready() -> void:
 	await _shot("skeleton-console")
 	flow.console.close()
 
+	if flow.load_level("ch02_cistern"):
+		flow.player.iframes = 9999.0
+		flow.player.global_position = Vector2(4770, 806)
+		await _finish_dialogues(flow)
+		await _wait(58)
+		var w := flow.level.boss as Warden
+		if is_instance_valid(w):
+			flow.player.iframes = 0.0
+			w.set_physics_process(false)
+			w.phase = 2
+			w.hp = floori(w.max_hp * 0.5)
+			w.state = Warden.State.WINDUP_GEYSER
+			w.state_t = 0.14
+			w.geyser_xs = w._geyser_xs_now()
+			w.queue_redraw()
+			await _wait(4)
+			await _shot("cistern-warning")
+			w.state = Warden.State.RECOVER
+			w.geyser_t = Warden.GEYSER_TIME
+			w.open_core(Warden.VALVE_WINDOW_PHASE_TWO)
+			await _wait(4)
+			await _shot("cistern-geyser")
+	if flow.load_level("ch02_vault"):
+		flow.player.global_position = Vector2(4280, 776)
+		flow.player.iframes = 0.0
+		await _finish_dialogues(flow)
+		await _wait(47)
+		await _shot("vault-arrival")
+		var vault := flow.level.boss as Keeper
+		vault.open_seal()
+		vault.hit(23, 1)
+		await _wait(95)
+		await _shot("vault-flood")
+		vault.open_seal()
+		vault.hit(99, 1)
+		await _wait(125)
+		for i in flow.cutscene.slide_count():
+			await _shot("ending-%d" % i)
+			flow.cutscene.advance()
+			await _wait(4)
+		await _shot("chapter-complete")
+		PGS.add_name(&"name_ch02_apprentice")
+		flow.play_cutscene("ch02_finale")
+		await _wait(5)
+		if flow.cutscene.slide_count() != 6:
+			push_error("Missing bonus slide")
+		flow.cutscene.close()
 	get_tree().quit()
+
+
+func _finish_dialogues(flow: Node) -> void:
+	for i in flow.level.triggers.size() + 1:
+		await _wait(5)
+		if not flow.dialogue.visible:
+			return
+		while flow.dialogue.visible:
+			flow.dialogue.advance()
 
 
 func _wait(frames: int) -> void:

@@ -87,7 +87,7 @@ func refresh() -> void:
 			items.append(L10N.t("ui.title.continue"))
 		elif flow != null and not flow.next_story_chapter(progress).is_empty():
 			actions.append("next_chapter")
-			items.append(L10N.t("ui.chapter.next"))
+			items.append(L10N.t("ui.chapter.vault" if progress.get("level") == "ch02_scriptorium" else "ui.chapter.next"))
 		actions.append_array(["normal", "custom", "guide", "back"])
 		items.append_array([L10N.t("ui.title.normal"), L10N.t("ui.title.custom"), L10N.t("ui.title.guide"), L10N.t("ui.slots.back")])
 	else:

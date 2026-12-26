@@ -7,6 +7,13 @@
       "type": "EntityDef",
       "version": 1
     },
+    "boss.vault": {
+      "category": 1,
+      "hash": "36200e519094c2e2f192acec1850d64073b6d59d510301b8b1dae18e18ee8f50",
+      "path": "res://content/entities/boss_vault.tres",
+      "type": "EntityDef",
+      "version": 1
+    },
     "boss.warden": {
       "category": 1,
       "hash": "3579b9946f70afc0831f64401158d0affba7666e930ad9ec11e814b30b9906a8",
@@ -113,7 +120,7 @@
       "version": 1
     }
   },
-  "level_index_hash": "9404a43a4fefe5daae05500b04d83b4cfcd47fdf8a4200e23c448900b92e5164",
+  "level_index_hash": "001a7aa0bc9b8e799c89e1974db049531c07c1867fc104a5d9cddf0bd661d85d",
   "levels": {
     "archive_annex": {
       "data": "res://content/levels/archive_annex.json",
@@ -133,7 +140,7 @@
     },
     "ch01_hall": {
       "data": "res://content/levels/ch01_hall.json",
-      "data_hash": "e17b917bdf0708ccf8b42865963cf74bf6f077dc6a144d1a2f8d2395bd2436c4",
+      "data_hash": "ca8ef1e888b26b211c6005cae11aafd386f546253ad4f0f9d7940cc58208395e",
       "order": 0,
       "qa_only": false,
       "scene": "res://scenes/level/ch01_hall.tscn",
@@ -141,7 +148,7 @@
     },
     "ch02_cistern": {
       "data": "res://content/levels/ch02_cistern.json",
-      "data_hash": "696d42ac0908c3cf9c05749c144ae6401fb3eb0bf139b454fcb984efe16420ff",
+      "data_hash": "980cbbb8889da3afc89c727cb3fea0ee15dc302e936cdf746a8ad27ff149de78",
       "order": 4,
       "qa_only": false,
       "scene": "res://scenes/level/ch02_cistern.tscn",
@@ -149,11 +156,19 @@
     },
     "ch02_scriptorium": {
       "data": "res://content/levels/ch02_scriptorium.json",
-      "data_hash": "3097b33267618b0bca2744ccb7742b2fa3f11b608bb1eca9e87cbcc542d9383c",
+      "data_hash": "b86d656147a7e473af638bfe9aea4f908d91f2edfebfcf74681d5458e04440cc",
       "order": 5,
       "qa_only": false,
       "scene": "res://scenes/level/ch02_scriptorium.tscn",
       "scene_hash": "e8797e3862b98ae69971962fcdbe0783bded5dc05a82923be6cd6dbf76bd82dd"
+    },
+    "ch02_vault": {
+      "data": "res://content/levels/ch02_vault.json",
+      "data_hash": "5792711f09ae43212efc17ec73a9cda6a9893023a5285a4177a399ddd93a5d80",
+      "order": 7,
+      "qa_only": false,
+      "scene": "res://scenes/level/ch02_vault.tscn",
+      "scene_hash": "1f9a977faa9bfd02423e05d5362fa62c0675bb599e872803d6fd2e337ef30f75"
     },
     "test_combat": {
       "data": "res://content/levels/test_combat.json",

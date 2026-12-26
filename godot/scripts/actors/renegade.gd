@@ -33,25 +33,6 @@ const RED := Color("#9c1f24")
 const CREAM := Color("#f1e6d0")
 const INK_SOFT := Color("#4a3c2e")
 const RED_DARK := Color("#651419")
-const COAT := [
-	Vector2(-9.0, -31.0), Vector2(8.0, -31.0), Vector2(11.0, -24.0),
-	Vector2(7.0, -16.0), Vector2(9.0, -11.0), Vector2(2.0, -12.0),
-	Vector2(-2.0, -12.0), Vector2(-8.0, -10.0), Vector2(-7.0, -16.0),
-	Vector2(-11.0, -24.0),
-]
-const COLLAR := [
-	Vector2(-8.0, -31.0), Vector2(0.0, -35.5), Vector2(8.0, -31.0),
-	Vector2(5.0, -33.0), Vector2(-5.0, -33.0),
-]
-const BRIM := [
-	Vector2(-16.0, -8.0), Vector2(-8.0, -10.4), Vector2(1.0, -11.0),
-	Vector2(10.0, -9.4), Vector2(17.0, -5.6), Vector2(9.0, -6.4),
-	Vector2(1.0, -7.2), Vector2(-8.0, -6.8),
-]
-const CROWN := [
-	Vector2(-7.0, -7.5), Vector2(-6.2, -15.0), Vector2(0.0, -16.0),
-	Vector2(6.0, -13.6), Vector2(7.4, -6.8),
-]
 
 var max_hp := 5
 var speed := 110.0
@@ -78,6 +59,7 @@ var deflect_t := 0.0
 var hit_t := 0.0
 
 var _wob := 0.0
+var _stride := 0.0
 var _turn_t := 0.0
 
 
@@ -121,6 +103,7 @@ func _physics_process(delta: float) -> void:
 	if dead:
 		return
 	_wob += delta
+	_stride += absf(velocity.x)*delta*0.14
 	hit_t = maxf(0.0, hit_t - delta)
 	marked_t = maxf(0.0, marked_t - delta)
 	deflect_t = maxf(0.0, deflect_t - delta)
@@ -152,10 +135,12 @@ func _approach(delta: float) -> void:
 		return
 	var dx := target.global_position.x - global_position.x
 	var dy := target.global_position.y - global_position.y
+	if dx * dx + dy * dy >= chase_range * chase_range:
+		velocity.x = move_toward(velocity.x, 0.0, 900.0 * delta)
+		return
 	if absf(dx) > 8.0:
 		_face(signf(dx), delta)
-	if global_position.distance_to(target.global_position) < chase_range \
-		and absf(dx) <= ATTACK_RANGE and absf(dy) <= ATTACK_HEIGHT:
+	if absf(dx) <= ATTACK_RANGE and absf(dy) <= ATTACK_HEIGHT:
 		_enter_stance()
 		return
 	var dir := signf(dx) if absf(dx) > 8.0 else 0.0
@@ -177,7 +162,7 @@ func _face(dir: float, delta: float) -> void:
 
 func _enter_stance() -> void:
 	state = State.STANCE
-	state_t = STANCE_TIME
+	state_t = STANCE_TIME * Difficulty.telegraph_scale
 	velocity.x = 0.0
 	if _has_target():
 		var dx := target.global_position.x - global_position.x
@@ -197,7 +182,7 @@ func _start_attack() -> void:
 	attack = Attack.LUNGE if attack_index % 2 == 0 else Attack.SPIN
 	attack_index += 1
 	state = State.LUNGE if attack == Attack.LUNGE else State.SPIN
-	attack_t = lunge_time if attack == Attack.LUNGE else SPIN_TIME
+	attack_t = lunge_time if attack == Attack.LUNGE else SPIN_TIME * Difficulty.telegraph_scale
 	if _has_target():
 		var dx := target.global_position.x - global_position.x
 		if absf(dx) > 2.0:
@@ -359,16 +344,16 @@ func _draw() -> void:
 	InkR.ellipse_shadow(0, 22, 24, 5, 0.2)
 
 	var lunge_k := clampf(1.0 - attack_t / maxf(lunge_time, 0.01), 0.0, 1.0) if state == State.LUNGE else 0.0
-	var spin_k := clampf(1.0 - attack_t / maxf(SPIN_TIME, 0.01), 0.0, 1.0) if state == State.SPIN else 0.0
+	var spin_k := clampf(1.0 - attack_t / (SPIN_TIME * Difficulty.telegraph_scale), 0.0, 1.0) if state == State.SPIN else 0.0
+	var follow := 1.0-smoothstep(0.0,0.26,RECOVER_TIME-state_t) if state == State.RECOVER else 0.0
+	lunge_k = smoothstep(0.48,1.0,lunge_k) if state==State.LUNGE else (follow if attack==Attack.LUNGE else 0.0)
 	var stance := state == State.STANCE
 	var slumped := guard_break_t > 0.0
 
 	InkR.save()
 	InkR.t_translate(0, 22)
-	if state == State.LUNGE:
-		InkR.t_translate(f * (3.0 + 7.0 * lunge_k), 0.0)
-	elif state == State.RECOVER and attack == Attack.LUNGE and state_t > RECOVER_TIME - 0.14:
-		InkR.t_translate(f * 7.0, 0.0)
+	InkR.t_translate(f*9*lunge_k,0)
+	InkR.t_rotate_deg(f*8*lunge_k)
 	InkR.t_rotate_deg(-hit_t * 45.0)
 	if slumped:
 		InkR.t_rotate_deg(-6.0 * f)
@@ -379,17 +364,18 @@ func _draw() -> void:
 	if stance or slumped:
 		InkR.t_translate(0.0, 1.8)
 
-	var step := sin(_wob * 9.0) * 2.2 if absf(velocity.x) > 8.0 else 0.0
-	var front_foot := Vector2(9.0 + step, 0.0)
+	var pace := clampf(absf(velocity.x)/maxf(speed,1),0,1)
+	var step := sin(_stride)*6*pace
+	var front_foot := Vector2(7.0 + step, -maxf(0,cos(_stride))*5*pace)
 	var front_knee := Vector2(7.0 + step * 0.6, -6.0)
-	var back_foot := Vector2(-8.0 - step, 0.0)
+	var back_foot := Vector2(-7.0 - step, -maxf(0,-cos(_stride))*5*pace)
 	var back_knee := Vector2(-6.0 - step * 0.6, -6.0)
 	if stance:
 		front_foot = Vector2(11.0, 0.0)
 		front_knee = Vector2(9.0, -5.5)
 		back_foot = Vector2(-10.0, 0.0)
 		back_knee = Vector2(-7.0, -5.5)
-	elif state == State.LUNGE:
+	elif lunge_k > 0:
 		front_foot = Vector2(8.0 + 13.0 * lunge_k, 0.0)
 		front_knee = Vector2(6.5 + 7.0 * lunge_k, -5.6)
 		back_foot = Vector2(-7.0 - 7.0 * lunge_k, 0.0)
@@ -407,8 +393,8 @@ func _draw() -> void:
 
 	var flap := sin(_wob * 4.6) * 2.8
 	var stream := 0.0
-	if state == State.LUNGE:
-		stream = 6.0 + 8.0 * lunge_k
+	if lunge_k > 0:
+		stream = 14.0*lunge_k
 	elif state == State.SPIN:
 		stream = 7.0
 
@@ -419,6 +405,13 @@ func _draw() -> void:
 	_draw_head()
 	var hand := _hand_pos(lunge_k)
 	var tip := _blade_tip(hand, lunge_k)
+	if state==State.SPIN:
+		var sweep := lerpf(-0.2,TAU-0.2,smoothstep(0.15,1,spin_k))
+		tip = hand + Vector2.from_angle(sweep)*31
+		tip.y = minf(-1,tip.y)
+	elif state==State.RECOVER:
+		hand = Vector2(13,-24).lerp(Vector2(19,-27),lunge_k)
+		tip = Vector2(42,-21).lerp(Vector2(70,-27),lunge_k)
 	if state == State.LUNGE and lunge_k < 0.75:
 		_draw_lunge_charge(lunge_k)
 	if state == State.SPIN:
@@ -428,6 +421,11 @@ func _draw() -> void:
 		_draw_guard(hand)
 	InkR.restore()
 
+	if state == State.LUNGE:
+		CombatFx.warning_path(self, Vector2(f * 20, 13), Vector2(f * LUNGE_REACH, 13), lunge_k, 2)
+	elif state == State.SPIN:
+		for side in [-1, 1]:
+			CombatFx.warning_path(self, Vector2(side * 18, 13), Vector2(side * SPIN_REACH, 13), spin_k)
 	_draw_cues(f)
 	if marked_t > 0.0:
 		CombatMark.draw_slash(self, Vector2(-16, -40), Vector2(15, 12))
@@ -460,97 +458,34 @@ func _blade_tip(hand: Vector2, lunge_k: float) -> Vector2:
 		return Vector2(46.0, -25.0)
 	if state == State.RECOVER and state_t > RECOVER_TIME - 0.14:
 		return Vector2(56.0, -24.0) if attack == Attack.LUNGE else Vector2(44.0, -27.0)
-	return Vector2(28.0, -47.0)
+	return Vector2(42.0, -21.0)
 
 
-## Плащ — отдельные полотнища с подкладом, сгибами и рваным низом; он крепится
-## к плечу застёжкой, а не висит красным треугольником за спиной.
 func _draw_cape(flap: float, stream: float) -> void:
-	InkR.fill_poly([
-		Vector2(-7.0, -31.0), Vector2(-17.0, -30.0 + flap * 0.7),
-		Vector2(-27.0 - stream, -18.0 + flap * 0.4),
-		Vector2(-31.0 - stream, -7.0 + flap * 0.2),
-		Vector2(-22.0 - stream, -10.0), Vector2(-14.0, -12.0 + flap * 0.3),
-		Vector2(-9.0, -20.0),
-	], RED_DARK, 0.95, 0.8)
-	var cape := [
-		Vector2(-8.0, -32.0), Vector2(-15.0, -34.0 + flap * 0.6),
-		Vector2(-24.0 - stream, -26.0 + flap * 0.5),
-		Vector2(-30.0 - stream, -14.0 + flap * 0.2),
-		Vector2(-26.0 - stream, -8.0), Vector2(-21.0 - stream, -10.5),
-		Vector2(-16.0, -8.0), Vector2(-12.0, -14.0), Vector2(-9.0, -22.0),
-	]
-	InkR.fill_poly(cape, RED, 0.97, 0.7)
-	InkR.poly(cape, 1.8, INK, 0.9, 0.5, true)
-	InkR.line(-9.0, -31.0, -22.0, -24.0 + flap * 0.5, 1.0, RED_DARK, 0.6, 0.4)
-	InkR.line(-10.0, -27.0, -21.0, -13.0 + flap * 0.3, 0.9, RED_DARK, 0.45, 0.4)
-	InkR.line(-8.5, -31.8, -14.5, -33.2 + flap * 0.6, 0.8, CREAM, 0.35, 0.3)
-	InkR.circle(-6.5, -31.0, 2.4, CREAM, INK, 1.2, 1.0, 0.3, 8)
-	InkR.fill_circle_color(-6.5, -31.0, 0.9, RED, 0.9)
+	var tail := Vector2(-30-stream,-24+flap)
+	InkR.fill_poly([Vector2(-2,-34), Vector2(-16,-32), tail, tail+Vector2(9,1),
+		tail+Vector2(4,7), Vector2(-8,-25),Vector2(0,-31)], RED, 1, 0.3, true, INK, 1.8)
 
 
 func _draw_leg(hip: Vector2, knee: Vector2, foot: Vector2, front: bool) -> void:
-	var shade := 1.0 if front else 0.82
-	InkR.line(hip.x, hip.y, knee.x, knee.y, 3.4, INK, shade, 0.35)
-	InkR.line(knee.x, knee.y, foot.x, foot.y - 1.2, 3.0, INK, shade, 0.35)
-	var toe := 5.0 if front else 4.2
-	InkR.fill_poly([
-		Vector2(foot.x - 2.6, -1.8), Vector2(foot.x + toe, -1.4),
-		Vector2(foot.x + toe, 0.6), Vector2(foot.x - 2.6, 0.6),
-	], INK, shade, 0.5)
-	InkR.line(foot.x + 0.6, -0.3, foot.x + toe - 0.6, -0.2, 0.7, CREAM, 0.22, 0.2)
+	InkR.poly([hip,knee,foot,foot+Vector2(3,0)],3.3 if front else 3,INK,1,0.2)
 
 
-## Кремовый мундир с красным кушаком, фалдой и воротом.
 func _draw_coat(fill: Color) -> void:
-	InkR.fill_poly(COAT, fill, 1.0, 0.7)
-	InkR.poly(COAT, 2.2, INK, 1.0, 0.6, true)
-	var tail := sin(_wob * 8.0) * 1.4
-	var skirt := [
-		Vector2(-7.0, -13.0), Vector2(-4.0, -13.0),
-		Vector2(-5.0, -4.0 + tail), Vector2(-10.0, -6.0 + tail),
-	]
-	InkR.fill_poly(skirt, fill, 0.96, 0.7)
-	InkR.poly(skirt, 1.4, INK, 0.8, 0.5, true)
-	InkR.line(0.0, -30.0, 1.5, -13.0, 0.9, INK, 0.35, 0.4)
-	InkR.fill_circle_color(3.2, -25.0, 0.9, INK, 0.75)
-	InkR.fill_circle_color(2.6, -20.0, 0.9, INK, 0.75)
-	InkR.line(-8.0, -20.0, 8.0, -17.0, 3.4, RED, 0.95, 0.4)
-	InkR.line(-8.0, -20.0, 8.0, -17.0, 0.9, RED_DARK, 0.55, 0.3)
-	InkR.circle(-7.0, -19.6, 2.2, RED, INK, 1.0, 0.95, 0.3, 8)
-	InkR.line(-8.0, -18.6, -11.0, -11.0, 2.4, RED, 0.9, 0.4)
-	InkR.fill_poly(COLLAR, RED_DARK, 1.0, 0.5)
-	InkR.poly(COLLAR, 1.2, INK, 1.0, 0.4, true)
+	InkR.fill_poly([Vector2(-5,-33),Vector2(7,-32),Vector2(11,-12),Vector2(0,-9),
+		Vector2(-12,-13)],fill,1,0.3,true,INK,2.1)
+	InkR.line(1,-26,-4,-12,1.3,INK,0.25,0.2)
 
 
 func _draw_head() -> void:
-	InkR.line(0.0, -31.0, 0.0, -34.0, 3.4, INK, 0.9, 0.3)
-	InkR.circle(0.0, -39.0, 8.4, CREAM, INK, 2.0, 1.0, 0.4, 12)
-	InkR.line(-4.0, -34.2, 4.0, -33.6, 0.8, INK, 0.25, 0.3)
-	InkR.line(-4.0, -42.6, 4.6, -43.0, 1.2, INK, 0.75, 0.35)
-	InkR.fill_poly([
-		Vector2(1.0, -41.4), Vector2(3.3, -42.1), Vector2(6.2, -41.5),
-		Vector2(3.6, -40.2),
-	], INK, 1.0, 0.2)
-	InkR.fill_circle_color(4.2, -41.2, 1.15, RED, 1.0)
-	InkR.fill_circle_color(4.0, -41.5, 0.42, CREAM, 0.9)
-	InkR.line(4.0, -35.4, 7.0, -34.9, 0.9, INK, 0.55, 0.3)
-	InkR.line(6.2, -37.8, 7.4, -37.3, 0.8, RED, 0.55, 0.2)
-	_draw_hat()
-
-
-## Широкополая шляпа дуэлянта: силуэт и чёрное пятно над бледным лицом.
-func _draw_hat() -> void:
-	InkR.save()
-	InkR.t_translate(0.0, -38.0)
-	InkR.t_rotate_deg(-7.0)
-	InkR.fill_poly(BRIM, INK, 1.0, 0.5)
-	InkR.poly(BRIM, 1.1, INK, 1.0, 0.35, true)
-	InkR.fill_poly(CROWN, INK, 1.0, 0.5)
-	InkR.poly(CROWN, 1.1, INK, 1.0, 0.35, true)
-	InkR.line(-6.6, -8.4, 7.0, -7.5, 2.2, RED, 0.95, 0.3)
-	InkR.line(-5.8, -14.2, 4.6, -13.6, 0.7, CREAM, 0.35, 0.2)
-	InkR.restore()
+	InkR.fill_poly([Vector2(-8,-32),Vector2(-13,-40),Vector2(-8,-45),Vector2(-10,-54),
+		Vector2(2,-53),Vector2(12,-46),Vector2(10,-35),Vector2(4,-31)],CREAM,1,0.35,true,INK,2.5)
+	InkR.circle(3,-42,6.6,InkR.PAPER_LIGHT,INK,2,1,0.2,15)
+	InkR.circle(5,-42,3.8,RED,null,1,1,0.1,14,false)
+	InkR.circle(5.5,-42,2.2,INK,null,1,1,0.1,10,false)
+	InkR.circle(6,-43,0.9,CREAM,null,1,1,0.1,8,false)
+	InkR.line(-8,-33,7,-30,6,INK,1,0.2)
+	InkR.line(-8,-33,7,-30,3.7,RED,1,0.2)
 
 
 func _draw_lunge_charge(lunge_k: float) -> void:
@@ -575,31 +510,12 @@ func _draw_spin(spin_k: float) -> void:
 
 ## Рапира: чашка, крестовина, яблоко и сужающийся клинок с бликом.
 func _draw_rapier(hand: Vector2, tip: Vector2) -> void:
-	var d := (tip - hand).normalized()
-	var n := Vector2(-d.y, d.x)
-	var ang := d.angle()
-	var shoulder := Vector2(8.0, -28.0)
-	var elbow := shoulder.lerp(hand, 0.55) + Vector2(-1.2, 1.4)
-	InkR.line(shoulder.x, shoulder.y, elbow.x, elbow.y, 4.6, INK, 1.0, 0.3)
-	InkR.line(elbow.x, elbow.y, hand.x, hand.y, 4.2, INK, 1.0, 0.3)
-	InkR.line(shoulder.x, shoulder.y, elbow.x, elbow.y, 2.9, CREAM, 1.0, 0.25)
-	InkR.line(elbow.x, elbow.y, hand.x, hand.y, 2.6, CREAM, 1.0, 0.25)
-	InkR.line(hand.x - d.x * 3.4, hand.y - d.y * 3.4, hand.x, hand.y, 3.6, RED, 0.95, 0.3)
-	var pommel := hand - d * 6.2
-	InkR.line(pommel.x, pommel.y, hand.x, hand.y, 2.6, INK, 1.0, 0.2)
-	InkR.circle(pommel.x, pommel.y, 1.8, RED, INK, 0.9, 1.0, 0.3, 8)
-	InkR.line(hand.x + n.x * 5.4, hand.y + n.y * 5.4,
-		hand.x - n.x * 5.4, hand.y - n.y * 5.4, 1.8, INK, 1.0, 0.2)
-	InkR.arc(hand.x, hand.y, 4.8, ang - 1.15, ang + 1.15, 1.5, INK, 0.95, 0.4)
-	InkR.fill_poly([
-		hand + n * 1.5, tip + n * 0.5, tip - n * 0.5, hand - n * 1.5,
-	], INK, 1.0, 0.15)
-	InkR.line((hand + n * 0.8).x, (hand + n * 0.8).y,
-		(tip + n * 0.2).x, (tip + n * 0.2).y, 0.7, CREAM, 0.55, 0.1)
-	InkR.circle(hand.x, hand.y, 2.7, INK, INK, 1.0, 1.0, 0.25, 9)
+	var n := (tip-hand).normalized().orthogonal()
+	InkR.line(5,-27,hand.x,hand.y,3.6,INK,1,0.2)
+	InkR.fill_poly([hand-n*2,tip,hand+n*2],CREAM,1,0.1,true,INK,1.5)
+	InkR.circle(hand.x,hand.y,4,CREAM,INK,2,1,0.2,12)
 
 
-## Стойка: короткий щит-блик у гарды вместо трёх дуг на полэкрана.
 func _draw_guard(hand: Vector2) -> void:
 	var pulse := 0.5 + 0.5 * sin(_wob * 12.0)
 	InkR.arc(hand.x, hand.y - 2.0, 7.0, -1.15, 1.15, 1.6, CREAM, 0.30 + 0.22 * pulse, 0.5)

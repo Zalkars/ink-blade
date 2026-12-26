@@ -2,6 +2,7 @@
   "version": 1,
   "id": "ch01_hall",
   "name": "ГЛАВА I · ЗАЛ ПЕРВОГО ВЗМАХА",
+  "victory_target": "e30",
   "next_chapter": "ch02_cistern",
   "bounds": {"x": 0, "y": 0, "w": 14080, "h": 720},
   "spawn": {"x": 128, "y": 576},

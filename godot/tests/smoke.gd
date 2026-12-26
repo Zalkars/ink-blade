@@ -242,6 +242,8 @@ func _run() -> void:
 	keeper.state = Keeper.State.STALK
 	keeper.attack_cd = 0.0
 	keeper.summon_cd = 0.0
+	keeper.seal_open = false
+	keeper.seal_t = 0.0
 	for i in 110:
 		await get_tree().physics_frame
 		if flow.level.enemy_count() >= before_summon + 1:
@@ -275,6 +277,10 @@ func _run() -> void:
 	await get_tree().create_timer(0.85).timeout
 	_check(not is_instance_valid(keeper), "тело босса убирается из сцены")
 
+	_check(flow.state == Flow.State.VICTORY and flow.level.enemy_count() > 0,
+		"победа над Хранителем завершает главу даже при пропущенных врагах")
+	flow.start_run()
+	flow.player.iframes = 9999
 	# Триггер в Архиве: доводит до Переписчика и запускает диалог
 	flow.level.fired_triggers.clear()
 	flow.player.global_position = Vector2(3200.0, 500.0)

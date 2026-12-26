@@ -46,36 +46,8 @@ const RED_DARK := Color("#651419")
 const BONE := Color("#d9cdb8")
 const CREAM_SOFT := Color("#e8dcc4")
 const PAPER := Color("#f1e6d0")
-const SHOULDER_L := [
-	Vector2(-27.0, -52.0), Vector2(-36.0, -45.0), Vector2(-32.0, -31.0),
-	Vector2(-20.0, -34.0), Vector2(-19.0, -49.0),
-]
-const SHOULDER_R := [
-	Vector2(27.0, -52.0), Vector2(36.0, -45.0), Vector2(32.0, -31.0),
-	Vector2(20.0, -34.0), Vector2(19.0, -49.0),
-]
-const SLEEVE_L := [
-	Vector2(-16.0, -54.0), Vector2(-24.0, -52.0), Vector2(-41.0, -22.0),
-	Vector2(-36.0, -16.0), Vector2(-27.0, -30.0), Vector2(-13.0, -42.0),
-]
-const SASH := [
-	Vector2(-24.0, -20.0), Vector2(24.0, -23.0), Vector2(25.0, -13.0),
-	Vector2(-24.0, -10.0),
-]
-const INNER_SHADOW := [
-	Vector2(-11.0, -52.0), Vector2(11.0, -52.0), Vector2(13.0, 4.0),
-	Vector2(8.0, 14.0), Vector2(-8.0, 14.0), Vector2(-13.0, 4.0),
-]
-const COLLAR := [
-	Vector2(-27.0, -56.0), Vector2(27.0, -56.0), Vector2(21.0, -69.0),
-	Vector2(0.0, -62.0), Vector2(-21.0, -69.0),
-]
-static var _knuckle_pts := PackedVector2Array([
-	Vector2(-42.0, -23.0), Vector2(-36.0, -18.0),
-	Vector2(-39.0, -27.0), Vector2(-33.0, -19.0),
-	Vector2(-42.0, -19.0), Vector2(-37.0, -17.0),
-	Vector2(-41.0, -16.0), Vector2(-36.0, -15.0),
-])
+const BODY := preload("res://assets/illustrations/keeper.svg")
+const BRUSH := preload("res://assets/illustrations/brush.svg")
 
 var max_hp := 40
 var damage := 1
@@ -88,6 +60,7 @@ var stun_t := 0.0
 var touch_windup := 0.0
 var marked_t := 0.0
 
+var boss_name_key := "entity.keeper.name"
 var hp := 40
 var phase := 1
 var state := State.DORMANT
@@ -102,11 +75,15 @@ var summon_cd := 20.0
 var rain_t := 2.0
 var seal_open := false
 var seal_t := 0.0
+var seal_duration := 0.0
 var hit_t := 0.0
 var clang_t := 0.0
 var touch_cd := 0.0
 var slam_x := 0.0
+var _slam_floor_offset := 18.0
 var _t := 0.0
+var _stride := 0.0
+var _follow := 0.0
 var _next_sweep := true
 var ruptured := false
 var _rupture_columns: Array[float] = []
@@ -120,6 +97,7 @@ var max_x := 100000.0
 func configure(def: EntityDef, overrides: Dictionary = {}) -> void:
 	if def == null:
 		return
+	boss_name_key = String(def.display_name_key)
 	var st := def.stats
 	if st != null:
 		max_hp = maxi(1, st.max_hp)
@@ -168,6 +146,8 @@ func _physics_process(delta: float) -> void:
 	if dead:
 		return
 	_t += delta
+	_stride += absf(velocity.x)*delta*0.078
+	_follow = move_toward(_follow,0.0,delta*3.4)
 	hit_t = maxf(0.0, hit_t - delta)
 	clang_t = maxf(0.0, clang_t - delta)
 	marked_t = maxf(0.0, marked_t - delta)
@@ -211,7 +191,7 @@ func _physics_process(delta: float) -> void:
 		queue_redraw()
 		return
 
-	if phase == 2 and state == State.STALK and not seal_open:
+	if phase >= 2 and state == State.STALK and not seal_open:
 		rain_t -= delta
 		if rain_t <= 0.0:
 			rain_t = 4.5
@@ -224,6 +204,7 @@ func _physics_process(delta: float) -> void:
 			_stop(delta)
 			state_t -= delta
 			if state_t <= 0.0:
+				_follow = 1.0
 				_sweep()
 				state = State.RECOVER
 				state_t = SWEEP_OPEN_TIME
@@ -231,6 +212,7 @@ func _physics_process(delta: float) -> void:
 			_stop(delta)
 			state_t -= delta
 			if state_t <= 0.0:
+				_follow = 1.0
 				_slam()
 				state = State.RECOVER
 				state_t = 2.1
@@ -254,7 +236,7 @@ func _physics_process(delta: float) -> void:
 				phase = 2
 				state = State.STALK
 				attack_cd = 0.35
-				rain_t = 0.8
+				rain_t = 2.2
 				open_seal(PHASE_OPEN_TIME)
 				phase_changed.emit(2)
 		State.RUPTURE:
@@ -293,6 +275,8 @@ func _tick_stalk(delta: float) -> void:
 	attack_cd -= delta
 	if attack_cd > 0.0:
 		return
+	if seal_open:
+		return
 	if summon_cd <= 0.0:
 		summon_cd = 20.0
 		state = State.SUMMON
@@ -305,12 +289,14 @@ func _tick_stalk(delta: float) -> void:
 	else:
 		_next_sweep = true
 		slam_x = clampf(target.global_position.x, min_x, max_x)
+		_slam_floor_offset = _floor_below(slam_x) - global_position.y
 		state = State.WINDUP_SLAM
 		state_t = _windup_time()
 
 
 func _windup_time() -> float:
-	return maxf(windup, 0.72) if phase == 1 else maxf(windup * 0.9, 0.62)
+	var base := maxf(windup, 0.72 * Difficulty.telegraph_scale)
+	return base if phase == 1 else base * 0.9
 
 
 func _stop(delta: float) -> void:
@@ -329,7 +315,7 @@ func _touch_player(dx: float) -> void:
 	touch_windup = EnemyProjectile.PARRY_CUE
 
 func on_parried(duration: float) -> void:
-	if dead:
+	if dead or state in [State.STAGGER, State.RUPTURE]:
 		return
 	stun_t = duration
 	touch_windup = 0.0
@@ -346,6 +332,7 @@ func on_parried(duration: float) -> void:
 func open_seal(duration := SEAL_TIME) -> void:
 	seal_open = true
 	seal_t = duration
+	seal_duration = duration
 	queue_redraw()
 
 
@@ -355,7 +342,7 @@ func _sweep() -> void:
 	open_seal(SWEEP_OPEN_TIME + (0.4 if phase == 2 else 0.0))
 	var dir := 1.0 if target.global_position.x >= global_position.x else -1.0
 	_spawn_wave(dir)
-	if phase == 2:
+	if phase >= 2:
 		_spawn_wave(-dir)
 
 
@@ -385,11 +372,10 @@ func _slam() -> void:
 
 ## Капля от удара сверху дошла до пола: открываем печать.
 func _on_drop_landed() -> void:
-	if not dead:
+	if not dead and state not in [State.RUPTURE, State.STAGGER]:
 		open_seal()
-		if state != State.RUPTURE:
-			state = State.RECOVER
-			state_t = maxf(state_t, SEAL_TIME)
+		state = State.RECOVER
+		state_t = maxf(state_t, SEAL_TIME)
 
 
 func _summon() -> void:
@@ -437,7 +423,7 @@ func hit(amount: int, from_dir: int, knock: float = KNOCKBACK, raw := false, hea
 	if not seal_open:
 		clang_t = 0.2
 		velocity.x = from_dir * 24.0
-		if heavy:
+		if heavy and state not in [State.STAGGER, State.RUPTURE]:
 			# Документ: тяжёлый удар по закрытой печати ломает один слой и
 			# открывает окно 1,2 с, даже если обычный клинок только звенит.
 			open_seal(1.2)
@@ -471,7 +457,7 @@ func hit(amount: int, from_dir: int, knock: float = KNOCKBACK, raw := false, hea
 		state_t = 1.1
 		seal_open = false
 		seal_t = 0.0
-	elif phase == 2 and not ruptured and hp <= maxi(1, max_hp / 4):
+	elif phase == 2 and not ruptured and hp <= _rupture_threshold():
 		ruptured = true
 		_rupture_struck = false
 		var cx := clampf(target.global_position.x if target != null else global_position.x,
@@ -481,6 +467,10 @@ func hit(amount: int, from_dir: int, knock: float = KNOCKBACK, raw := false, hea
 		state_t = RUPTURE_TIME
 		seal_open = false
 		seal_t = 0.0
+
+
+func _rupture_threshold() -> int:
+	return maxi(1, max_hp / 4)
 
 
 ## Руки бьют один раз в конце телеграфа. Между колоннами остаются промежутки,
@@ -515,253 +505,106 @@ func _die() -> void:
 
 func _draw() -> void:
 	# The chapter spans 14,080 px; distant actors need no ink draw commands.
-	if not get_viewport_rect().grow(120.0).has_point(get_global_transform_with_canvas().origin):
+	if state not in [State.WINDUP_SLAM, State.RUPTURE] and not get_viewport_rect().grow(160.0).has_point(get_global_transform_with_canvas().origin):
 		return
 	InkR.init_static()
 	InkR.set_canvas(self)
 	InkR.begin_frame(_t)
-	var flash := hit_t > 0.0
-	var ink := BONE if flash else INK
-	var sway := sin(_t * 1.4) * 2.0
-
-	# The heavy brush follows anticipation and a short follow-through.
-	var pose := 0.0
-	if state == State.WINDUP_SWEEP or state == State.WINDUP_SLAM:
-		pose = 1.0 - clampf(state_t / maxf(_windup_time(), 0.01), 0, 1)
-	var angle := -0.3 - pose * 1.7
-	if state == State.RECOVER:
-		angle = 0.9
-	var hand := Vector2(facing * 25, -30)
-	var tip := hand + Vector2(cos(angle) * facing, sin(angle)) * 68
-	var brush_axis_rest := (tip - hand).normalized()
-	var brush_side_rest := brush_axis_rest.orthogonal()
-	# Tapered handle with a wrapped grip and a metal ferrule.
-	draw_line(hand, tip, INK, 8.0, true)
-	draw_line(hand + brush_axis_rest * 8.0, tip - brush_axis_rest * 10.0,
-		Color(INK_SOFT, 0.7), 3.4, true)
-	var wrap_pts := PackedVector2Array()
-	for i in 3:
-		var wrap := hand + brush_axis_rest * (8.0 + float(i) * 5.0)
-		wrap_pts.append(wrap - brush_side_rest * 5.0)
-		wrap_pts.append(wrap + brush_side_rest * 5.0)
-	draw_multiline(wrap_pts, Color(RED, 0.75), 1.6)
-	var ferrule := tip - brush_axis_rest * 9.0
-	draw_line(ferrule - brush_side_rest * 7.0, ferrule + brush_side_rest * 7.0, BONE, 4.0, true)
-	draw_line(ferrule - brush_side_rest * 7.0, ferrule + brush_side_rest * 7.0, INK, 1.6, true)
-	# Split, soaked bristles follow the same pose; combat geometry is unchanged.
-	var brush_axis := (tip - hand).normalized()
-	var brush_side := brush_axis.orthogonal()
-	var bristles := PackedVector2Array([tip - brush_side * 8, tip + brush_side * 8,
-		tip + brush_axis * 29 + brush_side * 5, tip + brush_axis * 20 + brush_side * 2,
-		tip + brush_axis * 33, tip + brush_axis * 24 - brush_side * 4,
-		tip + brush_axis * 30 - brush_side * 7])
-	draw_colored_polygon(bristles, RED if seal_open else INK)
-	draw_line(tip - brush_side * 8, tip + brush_side * 8, RED, 4, true)
-	var strand_pts := PackedVector2Array()
-	for strand in 3:
-		var start := tip + brush_side * float(strand * 4 - 4)
-		strand_pts.append(start)
-		strand_pts.append(start + brush_axis * (19 + strand * 3))
-	draw_multiline(strand_pts, Color(BONE, 0.36), 1.0)
-	if not seal_open:
-		# Slow drip hints that the brush is loaded, not decorative.
-		var drip := fmod(_t * 18.0, 34.0)
-		draw_line(tip + brush_axis * (27.0 + drip), tip + brush_axis * (30.0 + drip),
-			Color(INK, 0.5 * (1.0 - drip / 34.0)), 2.0)
-	if state == State.WINDUP_SWEEP or state == State.WINDUP_SLAM:
-		for drop in 3:
-			var fall := fmod(_t * 50 + float(drop) * 16, 48.0)
-			var spot := tip + brush_axis * 27 + Vector2(float(drop - 1) * 7, fall)
-			draw_line(spot - Vector2(0, 4), spot, Color(RED, 0.6 * (1.0 - fall / 48.0)), 2, true)
-
-	# Тень и ряса из перечёркнутых строк.
-	InkR.ellipse_shadow(0, 23, 40, 7, 0.22)
-	InkR.ellipse_shadow(0, 25, 27, 4, 0.12)
-	# A blocky, heavy silhouette: square shoulders, ragged hem, no snowman shape.
-	var robe := PackedVector2Array([
-		Vector2(-24.0, 20.0),
-		Vector2(-28.0 + sway, 2.0),
-		Vector2(-27.0 + sway, -26.0),
-		Vector2(-25.0, -50.0),
-		Vector2(-16.0, -58.0),
-		Vector2(16.0, -58.0),
-		Vector2(25.0, -50.0),
-		Vector2(27.0 + sway, -26.0),
-		Vector2(28.0 + sway, 2.0),
-		Vector2(24.0, 20.0),
-		Vector2(16.0, 24.0),
-		Vector2(8.0, 19.0),
-		Vector2(0.0, 26.0),
-		Vector2(-8.0, 19.0),
-		Vector2(-16.0, 24.0),
-	])
-	InkR.srand(840)
-	InkR.fill_poly(Array(robe), InkR.RED if flash else InkR.CREAM, 1.0, 0.7)
-	InkR.poly(Array(robe), 2.8, INK, 1.0, 0.8, true)
-	InkR.hatch(Array(robe), 12, 0.16)
-	# Inner shadow, belt and frayed hem carry the vertical read of a robe.
-	InkR.fill_poly(INNER_SHADOW, INK, 0.10, 0.6)
-	var belt_pts := PackedVector2Array()
-	for i in 4:
-		var y := 8.0 - i * 18.0
-		belt_pts.append(Vector2(-26.0 + sway * 0.4, y))
-		belt_pts.append(Vector2(26.0 + sway * 0.4, y - 2.0))
-	draw_multiline(belt_pts, Color(INK, 0.32), 1.2)
-	# Red sash: a second silhouette accent besides the seal.
-	InkR.fill_poly(SASH, RED_DARK, 0.92, 0.35)
-	InkR.line(-24.0, -16.0, 24.0, -19.0, 2.0, RED_BRIGHT, 0.7, 0.5)
-	InkR.circle(-21.0, -16.0, 3.0, RED_BRIGHT, INK, 1.0, 0.9, 0.3, 7)
-	# A single red smear; opaque grey circles read as holes in the robe.
-	draw_circle(Vector2(5.0, -11.0), 5.0, Color(RED, 0.10))
-	var fray_pts := PackedVector2Array()
-	for i in 3:
-		fray_pts.append(Vector2(-20.0 + float(i) * 2.0, 22.0))
-		fray_pts.append(Vector2(-22.0 + float(i) * 6.0, 20.0 + 6.0 + float(i) * 1.5))
-	draw_multiline(fray_pts, Color(INK, 0.5), 1.4)
-	# Shoulder plates square off the top: a boss, not a plush toy.
-	InkR.fill_poly(SHOULDER_L, CREAM_SOFT, 1.0, 0.8)
-	InkR.poly(SHOULDER_L, 2.2, INK, 1.0, 0.6, true)
-	InkR.fill_poly(SHOULDER_R, CREAM_SOFT, 1.0, 0.8)
-	InkR.poly(SHOULDER_R, 2.2, INK, 1.0, 0.6, true)
-	InkR.line(-34.0, -44.0, -21.0, -47.0, 1.4, RED, 0.45, 0.5)
-	InkR.line(34.0, -44.0, 21.0, -47.0, 1.4, RED, 0.45, 0.5)
-
-	# Плечи и руки. Правая рука держит кисть и двигается на замахе.
-	var arm_dir := float(facing)
-	# Wide sleeves keep the arms from reading as two thin sticks.
-	InkR.fill_poly(SLEEVE_L, ink, 0.95, 0.4)
-	draw_line(Vector2(-16.0, -52.0), Vector2(-40.0, -22.0), Color(ink, 0.95), 8.0)
-	draw_circle(Vector2(-40.0, -21.0), 6.0, Color(ink, 0.98))
-	draw_multiline(_knuckle_pts, Color(BONE, 0.68), 1.8)
-	var elbow := Vector2(16.0 + arm_dir * 16.0, -36.0)
-	InkR.fill_poly([
-		Vector2(15.0, -54.0), Vector2(24.0, -50.0), Vector2(elbow.x + 4.0, elbow.y - 4.0),
-		Vector2(elbow.x + 2.0, elbow.y + 7.0), Vector2(elbow.x - 7.0, elbow.y + 4.0),
-		Vector2(12.0, -42.0),
-	], ink, 0.95, 0.4)
-	draw_line(Vector2(16.0, -52.0), elbow, Color(ink, 0.95), 8.0)
-	draw_line(elbow, hand, Color(ink, 0.95), 6.5)
-	draw_line(elbow + Vector2(-3.0, 2.0), hand + Vector2(1.0, -2.0), Color(BONE, 0.28), 1.4)
-	# Cuff and fist sit over the brush handle, so the grip reads as contact.
-	draw_line(elbow + Vector2(2.0, -5.0), elbow + Vector2(8.0, 3.0), Color(BONE, 0.85), 2.4)
-	# Repaint the lower handle above the robe; otherwise the brush starts at the
-	# shoulder and the fist looks empty.
-	draw_line(hand, hand + brush_axis_rest * 20.0, Color(ink, 0.95), 6.0)
-	draw_line(hand + brush_axis_rest * 6.0, hand + brush_axis_rest * 14.0,
-		Color(RED, 0.7), 1.5)
-	draw_circle(hand, 6.4, Color(ink, 1.0))
-	draw_circle(hand + Vector2(-1.0, -1.0), 2.2, Color(BONE, 0.25))
-
-	# Высокий воротник и голова-маска: зачёркнутое имя вместо лица.
-	InkR.fill_poly(COLLAR, INK, 0.92, 0.5)
-	InkR.poly(COLLAR, 2.0, BONE, 0.75, 0.4, true)
-	var hx := sway * 0.5
-	var head := PackedVector2Array([
-		Vector2(hx - 15.0, -87.0), Vector2(hx + 15.0, -87.0), Vector2(hx + 18.0, -79.0),
-		Vector2(hx + 15.0, -65.0), Vector2(hx + 8.0, -60.0), Vector2(hx - 8.0, -60.0),
-		Vector2(hx - 15.0, -65.0), Vector2(hx - 18.0, -79.0),
-	])
-	InkR.fill_poly(Array(head), InkR.RED if flash else PAPER, 1.0, 0.9)
-	InkR.poly(Array(head), 2.6, INK, 1.0, 0.6, true)
-	InkR.hatch(Array(head), 7, 0.14)
-	# Ink band and crossed-out name strokes.
-	InkR.fill_poly([
-		Vector2(hx - 16.0, -83.0), Vector2(hx + 16.0, -83.0),
-		Vector2(hx + 15.0, -73.0), Vector2(hx - 15.0, -73.0),
-	], INK, 0.9, 0.35)
-	draw_line(Vector2(hx - 13.0, -84.0), Vector2(hx + 13.0, -72.0), RED, 2.6)
-	draw_line(Vector2(hx - 12.0, -73.0), Vector2(hx + 11.0, -85.0), Color(RED, 0.55), 1.3)
-	draw_line(Vector2(hx - 10.0, -80.0), Vector2(hx + 10.0, -79.5), Color(BONE, 0.3), 1.0)
-	# Cream sclera lifts the eyes off the red cross; red dots alone vanished in it.
-	for ex in [-5.0, 6.0]:
-		draw_circle(Vector2(hx + ex, -78.5), 2.4, Color(PAPER, 0.95))
-		draw_arc(Vector2(hx + ex, -78.5), 2.4, 0.0, TAU, 9, Color(INK, 0.75), 0.8)
-		draw_circle(Vector2(hx + ex + float(facing) * 0.8, -78.5), 1.0,
-			Color(RED_BRIGHT, 0.95))
-	# A thick brush brim keeps the head from looking like a round mascot.
-	draw_line(Vector2(hx - 19.0, -88.0), Vector2(hx + 19.0, -88.0), INK, 4.0)
-	draw_line(Vector2(hx - 12.0, -92.0), Vector2(hx + 12.0, -91.0), INK, 2.0)
-	draw_line(Vector2(hx - 19.0, -88.0), Vector2(hx - 22.0, -84.0), INK, 2.0)
-	draw_line(Vector2(hx + 19.0, -88.0), Vector2(hx + 22.0, -84.0), INK, 2.0)
-
-	# Печать на груди: восковая пластина со спиралью, не медицинский крест.
-	var seal := Vector2(0.0, -40.0)
-	draw_circle(seal, 18.5, Color(PAPER, 0.96))
-	draw_arc(seal, 18.5, 0.0, TAU, 28, Color(INK, 0.85), 2.0, true)
-	draw_circle(seal, 14.6, RED_BRIGHT if seal_open else RED_DARK)
-	# Rim ticks and the spiral make closed/open readable without color.
-	for i in 12:
-		var a := float(i) * TAU / 12.0
-		draw_line(seal + Vector2(cos(a), sin(a)) * 14.8,
-			seal + Vector2(cos(a), sin(a)) * 17.6, Color(PAPER, 0.8), 1.4)
-	var spiral := PackedVector2Array()
-	for i in 15:
-		var a := -2.5 + float(i) * 0.42
-		var r := 7.6 - float(i) * 0.44
-		spiral.append(seal + Vector2(cos(a), sin(a)) * r)
-	draw_polyline(spiral, Color(PAPER, 0.95), 1.8, true)
+	var f := float(facing)
+	var breath := sin(_t * 2.2)
+	var charge := 0.0
+	if state in [State.WINDUP_SWEEP, State.WINDUP_SLAM]:
+		charge = 1.0 - clampf(state_t / maxf(_windup_time(), 0.01), 0, 1)
+	var gait := clampf(absf(velocity.x)/maxf(1,speed),0,1)
+	var step := sin(_stride)*gait
+	var release := smoothstep(0.78,1.0,charge)
+	var raised := smoothstep(0.0,0.72,charge)*(1-release)
+	var swing := clampf(release + smoothstep(0,1,_follow),0,1)
+	var tired := smoothstep(0,0.45,state_t) if state==State.RECOVER else 0.0
+	var rest := -1.08 + breath*0.04 + step*0.08
+	var angle := lerpf(rest,0.18,tired)
+	angle = lerpf(angle,-1.62,raised)
+	angle = lerpf(angle,0.31,swing)
+	if state==State.SUMMON:
+		angle -= 0.6*sin(PI*clampf(state_t/0.7,0,1))
+	if stun_t>0:
+		angle = 0.28
+	InkR.ellipse_shadow(0,20,42,6,0.23)
+	var stretch := 1.0 + breath*0.012 - hit_t*0.5 + raised*0.05 - swing*0.07 + absf(step)*0.024
+	var pose := Transform2D(Vector2(f,0),Vector2(f*(raised*0.07-swing*0.12+step*0.03),stretch),Vector2.ZERO)
+	pose.origin = Vector2(0,20)-pose.y*20
+	draw_set_transform_matrix(pose)
+	var flutter := sin(_t * 5.0) * 5.0
+	var end := Vector2(-74 if phase >= 2 else -58, -37 + flutter)
+	draw_colored_polygon(PackedVector2Array([Vector2(-4,-50),Vector2(-30,-50),
+		end+Vector2(-4,-4),end+Vector2(12,-5),end+Vector2(0,7),
+		Vector2(-27,-40),Vector2(-5,-41)]),RED_BRIGHT if phase >= 2 else RED)
+	var tint := Color.SALMON if hit_t>0 else Color.WHITE
+	for side in [-1,1]:
+		var stride_x: float = side*cos(_stride)*9*gait
+		var stride_y := minf(0,step*side*6)
+		var left_edge := -55 if side<0 else -3
+		draw_texture_rect_region(BODY,Rect2(left_edge+stride_x,14+stride_y,52,10),
+			Rect2((left_edge+55)*5,550,260,50),tint)
+	draw_texture_rect_region(BODY,Rect2(-55,-96,104,110),Rect2(0,0,520,550),tint)
+	var seal := Vector2(3,-32)
+	draw_circle(seal, 15, INK, true, -1, true)
+	draw_circle(seal, 12, PAPER if seal_open else RED, true, -1, true)
 	if seal_open:
-		# Broken rim + four rays: shape changes, not just brightness.
-		for i in 4:
-			var a0 := float(i) * TAU / 4.0 + 0.2
-			draw_arc(seal, 21.5, a0, a0 + TAU / 4.0 - 0.4, 8, Color(RED, 0.9), 2.2)
-		var pulse := 0.5 + 0.5 * sin(_t * 9.0)
-		for i in 4:
-			var a := float(i) * TAU / 4.0 + PI / 4.0
-			draw_line(seal + Vector2(cos(a), sin(a)) * (25.0 + pulse * 2.0),
-				seal + Vector2(cos(a), sin(a)) * (30.0 + pulse * 3.0),
-				Color(RED_BRIGHT, 0.35 + 0.3 * pulse), 1.5)
-		# Four dots mark the remaining window without adding another ring.
-		var left := clampf(seal_t / SEAL_TIME, 0.0, 1.0)
-		for i in 4:
-			var a := -PI / 2.0 + float(i) * TAU / 4.0
-			var alive := left >= (float(i) + 1.0) / 4.0
-			draw_circle(seal + Vector2(cos(a), sin(a)) * 18.0, 1.8 if alive else 1.2,
-				Color(CREAM_SOFT, 0.9 if alive else 0.18))
-	elif clang_t > 0.0:
-		var k := clang_t / 0.2
-		draw_arc(seal, 21.0 + (1.0 - k) * 6.0, 0.0, TAU, 24, Color(PAPER, k), 2.2)
-		for i in 4:
-			var a := float(i) * TAU / 4.0 + PI / 4.0
-			draw_line(seal + Vector2(cos(a), sin(a)) * 17.0,
-				seal + Vector2(cos(a), sin(a)) * 25.0, Color(BONE, k * 0.8), 1.6)
+		draw_circle(seal, 6, RED, true, -1, true)
+		var left := clampf(seal_t / maxf(seal_duration, 0.01), 0, 1)
+		draw_arc(seal, 17, -PI/2, TAU*left-PI/2, 36, RED_BRIGHT, 3, true)
+	else:
+		draw_arc(seal, 7, -2.8, 2.0, 20, PAPER, 2, true)
+		draw_arc(seal+Vector2(-1,2), 4, 1.95, 5.8, 14, PAPER, 2, true)
+	var grip := Vector2(35+raised*7+swing*13, -22-raised*16+step*3)
+	draw_line(Vector2(20,-39), grip, INK, 16, true)
+	draw_line(Vector2(20,-41), grip, INK_SOFT, 7, true)
+	var hand := pose*grip
+	if swing>0.04:
+		var from := -1.58 if f>0 else PI+1.58
+		var to := angle if f>0 else PI-angle
+		draw_arc(hand,94,lerpf(to,from,swing),to,30,Color(INK,0.5*swing),4,true)
+	var axis := Vector2(f*cos(angle),sin(angle))
+	draw_set_transform_matrix(Transform2D(axis,axis.orthogonal()*f,hand))
+	draw_texture_rect(BRUSH, Rect2(-21,-13,122,26), false)
+	draw_circle(Vector2.ZERO, 7, INK, true, -1, true)
+	draw_line(Vector2(-3,-4),Vector2(0,3),BONE,2,true)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	var tip := hand + axis*98
+	_draw_attack_cues()
+	if parryable_melee and touch_windup > 0.0:
+		CombatFx.parry_glint(self, tip)
 
-	# Фаза 2: по фигуре идут трещины, как по порванной странице.
-	if phase == 2:
-		draw_line(Vector2(-20.0, -54.0), Vector2(-8.0, -20.0), Color(RED, 0.55), 2.0)
-		draw_line(Vector2(-8.0, -20.0), Vector2(-18.0, 12.0), Color(RED, 0.55), 2.0)
-		draw_line(Vector2(22.0, -48.0), Vector2(10.0, -8.0), Color(RED, 0.4), 1.5)
 
+func _draw_attack_cues() -> void:
 	# Телеграфы: направление волны, столб сверху и круг призыва.
 	if state == State.WINDUP_SWEEP:
-		var a := 0.30 + 0.40 * (1.0 - clampf(state_t / maxf(_windup_time(), 0.01), 0.0, 1.0))
-		draw_line(Vector2(-132.0, 20.0), Vector2(132.0, 20.0), Color(INK, a * 0.8), 2.2)
+		var charge := 1.0 - state_t / maxf(_windup_time(), 0.01)
 		var sweep_dir := 1.0
 		if target != null and is_instance_valid(target) and target.global_position.x < global_position.x:
 			sweep_dir = -1.0
-		var dir_count := 2 if phase == 2 else 1
+		var dir_count := 2 if phase >= 2 else 1
 		for di in dir_count:
 			var dir := sweep_dir if di == 0 else -sweep_dir
-			for i in 4:
-				var x := dir * (36.0 + float(i) * 28.0)
-				draw_line(Vector2(x, 20.0), Vector2(x + dir * 9.0, 13.0), Color(RED, a), 2.4)
-				draw_line(Vector2(x + dir * 9.0, 13.0), Vector2(x + dir * 18.0, 20.0), Color(RED, a), 2.4)
+			CombatFx.warning_path(self, Vector2(dir * 34, 15), Vector2(dir * 150, 15), charge, 4)
 	elif state == State.WINDUP_SLAM:
 		var lx := slam_x - global_position.x
+		var floor_y := _slam_floor_offset
 		var k := 1.0 - clampf(state_t / maxf(_windup_time(), 0.01), 0.0, 1.0)
-		draw_line(Vector2(lx, -560.0), Vector2(lx, 18.0), Color(RED, 0.30 + 0.2 * k), 2.4)
+		draw_line(Vector2(lx, -560.0), Vector2(lx, floor_y), Color(RED, 0.30 + 0.2 * k), 2.4)
 		for i in 5:
 			var y := -520.0 + fmod(_t * 320.0 + float(i) * 120.0, 540.0)
 			draw_line(Vector2(lx, y), Vector2(lx, y + 26.0), Color(RED, 0.5), 1.6)
-		draw_line(Vector2(lx - 12.0, 18.0), Vector2(lx + 12.0, 18.0), Color(RED, 0.85), 3.0)
+		draw_line(Vector2(lx - 12.0, floor_y), Vector2(lx + 12.0, floor_y), Color(RED, 0.85), 3.0)
 		# Floor reticle: diamond plus a broken ring, readable under the falling drop.
 		draw_polyline(PackedVector2Array([
-			Vector2(lx, 10.0), Vector2(lx + 9.0, 18.0), Vector2(lx, 26.0), Vector2(lx - 9.0, 18.0),
-			Vector2(lx, 10.0),
+			Vector2(lx, floor_y - 8.0), Vector2(lx + 9.0, floor_y), Vector2(lx, floor_y + 8.0), Vector2(lx - 9.0, floor_y),
+			Vector2(lx, floor_y - 8.0),
 		]), Color(RED, 0.7 + 0.2 * k), 2.0, true)
 		for i in 4:
 			var a0 := float(i) * TAU / 4.0 + 0.25
-			draw_arc(Vector2(lx, 18.0), 16.0 + 8.0 * k, a0, a0 + TAU / 4.0 - 0.5,
+			draw_arc(Vector2(lx, floor_y), 32.0 - 16.0 * k, a0, a0 + TAU / 4.0 - 0.5,
 				8, Color(RED, 0.42 + 0.3 * k), 1.8)
 	elif state == State.RUPTURE:
 		var rup_wind := clampf((RUPTURE_TIME - state_t) / RUPTURE_WINDUP, 0.0, 1.0)
@@ -786,10 +629,11 @@ func _draw() -> void:
 					var fx0 := lx - half_w + float(f) / 5.0 * RUPTURE_COLUMN_W
 					var fx1 := lx - half_w + float(f + 1) / 5.0 * RUPTURE_COLUMN_W
 					var tip_y := 18.0 - height * (0.75 + 0.25 * sin(float(f) * 2.1 + 1.0))
-					fingers.append(Vector2(fx0, 18.0))
+					if f == 0:
+						fingers.append(Vector2(fx0, 18.0))
 					fingers.append(Vector2((fx0 + fx1) * 0.5, tip_y))
 					fingers.append(Vector2(fx1, 18.0))
-				draw_colored_polygon(fingers, Color(INK, 0.45 + 0.5 * fade))
+					draw_colored_polygon(PackedVector2Array([Vector2(fx0, 18), Vector2((fx0 + fx1) * 0.5, tip_y), Vector2(fx1, 18)]), Color(INK, 0.45 + 0.5 * fade))
 				draw_polyline(fingers, Color(RED, 0.5 * fade), 1.6, true)
 	elif state == State.SUMMON:
 		var k2 := 1.0 - clampf(state_t / 0.7, 0.0, 1.0)
@@ -803,5 +647,3 @@ func _draw() -> void:
 		CombatMark.draw_slash(self, Vector2(-27, -52), Vector2(24, 16))
 	if stun_t > 0.0:
 		CombatFx.parry_outline(self, Vector2(62, 62))
-	if parryable_melee and touch_windup > 0.0:
-		CombatFx.parry_glint(self, tip)
