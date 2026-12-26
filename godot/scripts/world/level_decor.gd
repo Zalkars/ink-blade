@@ -25,7 +25,10 @@ static func sun_position(camera: Vector2, viewport: Vector2, bounds: Rect2) -> V
 	return camera + Vector2(viewport.x * (0.28 - 0.49 * progress), -viewport.y * 0.28 + 18.0 * sin(progress * PI))
 
 
-static func draw_backdrop(cv: CanvasItem, camera: Vector2, viewport: Vector2, bounds: Rect2, tint := Color.WHITE) -> void:
+const Archive := preload("res://scripts/world/archive_art.gd")
+
+
+static func draw_backdrop(cv: CanvasItem, camera: Vector2, viewport: Vector2, bounds: Rect2, tint := Color.WHITE, library := false) -> void:
 	InkR.init_static()
 	InkR.set_canvas(cv)
 	InkR.begin_frame(0.0)
@@ -35,6 +38,11 @@ static func draw_backdrop(cv: CanvasItem, camera: Vector2, viewport: Vector2, bo
 	var y0 := camera.y - viewport.y * 0.5
 	var bw := viewport.x + 80.0
 	var sky := Rect2(x0, y0 - 36.0, bw, viewport.y + 72.0)
+	if library:
+		Archive.backdrop(cv, sky, camera.x, tint)
+		if InkR.tex_paper != null:
+			cv.draw_texture_rect(InkR.tex_paper, sky, false, Color(1,1,1,0.12))
+		return
 	if InkR.tex_paper != null:
 		cv.draw_texture_rect(InkR.tex_paper, sky, false, tint)
 	else:
@@ -121,9 +129,20 @@ static func draw_strip_decor(strip_index: int, level_id: String, data: Dictionar
 	_draw_strip_dust(x0, x1, strip_index)
 	# Draw fixed world landmarks through every intersecting bake strip. No strip-sized motif loop.
 	if data.get("landmarks", level_id) == "ch01_hall":
-		# The first version kept faint stone courses and hairline cracks across
-		# the whole hall. They were lost when the stage moved to baked strips.
-		_draw_wall_seams(x0, x1, strip_index)
+		for x in [80, 1820, 2660, 3770, 4760, 6090, 7240, 8810, 10200, 11440]:
+			if x < x0 - 200 or x > x1 + 200:
+				continue
+			var base := _floor_y_at(x, data)
+			Archive.shelf(InkR._cv, Rect2(x - 94, base - 635, 188, 635))
+			InkR._cv.draw_texture_rect(Archive.PENNANT, Rect2(x - 78, base - 495, 56, 160), false)
+			if x % 4 == 0:
+				var foot := Vector2(x + 70, base)
+				var slope := Vector2(-60,-330)
+				for i in 12:
+					var v := foot + slope * (i / 12.0)
+					InkR._cv.draw_line(v, v + Vector2(30,0), Color("#815034"), 4, true)
+				for v in [foot, foot + Vector2(30,0)]:
+					InkR._cv.draw_line(v, v + slope, Color("#573021"), 6, true)
 		if x0 < 2560.0:
 			_draw_threshold_strip(data)
 		if x1 > 2560.0 and x0 < 7040.0:
@@ -199,7 +218,7 @@ static func draw_decor(spec: Dictionary, data: Dictionary) -> void:
 		"gate":
 			draw_gate(mid, y, bottom)
 		"cabinet":
-			_draw_archive_alcove(x, y, rect.size.x, rect.size.y, int(mid))
+			Archive.shelf(InkR._cv, rect)
 		"pillar":
 			draw_pillar(x, y, rect.size.x, rect.size.y)
 		"lantern":
@@ -228,30 +247,6 @@ static func _rect_of(d: Dictionary) -> Rect2:
 
 ## Faint masonry courses and hairline cracks from the original hall. The lines
 ## are world-anchored, so neighbouring baked strips meet without a visible seam.
-static func _draw_wall_seams(x0: float, x1: float, strip_index: int) -> void:
-	var y := 120.0
-	var row := 0
-	while y < 600.0:
-		var pts: Array = []
-		var x := x0 - 16.0
-		while x <= x1 + 16.0:
-			pts.append(Vector2(x, y + sin((x + float(strip_index) * STRIP_W) * 0.02 + y) * 1.5))
-			x += 40.0
-		InkR.srand(31 + strip_index * 17 + row)
-		InkR.poly(pts, 1.2, InkR.INK, 0.055, 0.0)
-		y += 118.0
-		row += 1
-	for i in range(5):
-		var xv := float(strip_index) * STRIP_W + 170.0 + float(i) * 235.0
-		if xv < x0 - 20.0 or xv > x1 + 20.0:
-			continue
-		InkR.srand(100 + i + strip_index * 7)
-		InkR.poly([
-			Vector2(xv, 100.0), Vector2(xv + 8.0, 190.0),
-			Vector2(xv - 4.0, 280.0), Vector2(xv + 5.0, 390.0),
-		], 1.2, InkR.INK, 0.065, 2.5)
-
-
 static func _draw_strip_dust(x0: float, x1: float, strip_index: int) -> void:
 	var s := 991 + strip_index * 73
 	for i in range(18):
@@ -286,59 +281,9 @@ static func _draw_threshold_strip(data: Dictionary) -> void:
 
 
 static func _draw_archive_strip(data: Dictionary) -> void:
-	# Asymmetric storage bays: broad bookcase, hanging scrolls, sunken reading room.
-	draw_decor({"kind": "cabinet", "x": 2810, "y": 576}, data)
-	draw_banner(3170.0, 40.0, 84.0, 222.0, 0.28, "")
-	InkR.text(L10N.t("zone.archive.title"), 3330.0, 100.0, 22.0, InkR.F_DISPLAY, InkR.A_CENTER, InkR.INK, 0.28, 6.0)
-	draw_decor({"kind": "cabinet", "x": 3660, "y": 640}, data)
-	InkR.srand(418)
-	InkR.poly([Vector2(3910, 510), Vector2(3910, 220), Vector2(4050, 110), Vector2(4510, 110), Vector2(4670, 220), Vector2(4670, 410)], 7.0, InkR.rgba(23, 19, 15, 74), 1.0, 1.2)
-	draw_decor({"kind": "cabinet", "x": 4140, "y": 640}, data)
 	for x in [5150, 5260, 5490]:
 		draw_decor({"kind": "tablet", "x": x, "y": 576}, data)
-	draw_decor({"kind": "cabinet", "x": 6060, "y": 576}, data)
 	draw_decor({"kind": "gate", "x": 6704, "y": 480}, data)
-
-
-static func _draw_archive_alcove(x: float, y: float, w: float, h: float, seed_id: int) -> void:
-	InkR.srand(seed_id)
-	# Тёмная деревянная ниша: глубина за книгами, верхняя и нижняя обвязка.
-	InkR.rect(x, y, w, h, InkR.rgba(92, 74, 52, 48), InkR.rgba(23, 19, 15, 128), 2.4, 1.0, 0.8)
-	InkR.fill_poly([
-		Vector2(x + 5.0, y + 6.0), Vector2(x + w - 5.0, y + 6.0),
-		Vector2(x + w - 9.0, y + h - 8.0), Vector2(x + 9.0, y + h - 8.0),
-	], InkR.rgba(30, 24, 18, 42), 1.0, 0.8)
-	InkR.rect(x - 7.0, y - 6.0, w + 14.0, 10.0, InkR.rgba(120, 100, 70, 80), InkR.rgba(23, 19, 15, 120), 1.8)
-	InkR.rect(x - 6.0, y + h - 12.0, w + 12.0, 12.0, InkR.rgba(120, 100, 70, 88), InkR.rgba(23, 19, 15, 118), 1.8)
-	InkR.line(x + 5.0, y + 8.0, x + 7.0, y + h - 14.0, 1.6, InkR.rgba(23, 19, 15, 90), 1.0, 0.4)
-	InkR.line(x + w - 6.0, y + 8.0, x + w - 9.0, y + h - 14.0, 1.6, InkR.rgba(23, 19, 15, 90), 1.0, 0.4)
-
-	for row in range(4):
-		var py := y + (float(row) + 1.0) * (h - 14.0) / 4.0
-		# Полка — двойная линия с тенью, а не одна тонкая черта.
-		InkR.line(x + 5.0, py, x + w - 5.0, py, 3.0, InkR.rgba(23, 19, 15, 118), 1.0, 0.5)
-		InkR.line(x + 6.0, py + 2.0, x + w - 6.0, py + 2.0, 1.0, InkR.rgba(240, 228, 204, 44), 0.9, 0.4)
-		for book in range(int(w / 20.0) - 1):
-			var bx := x + 12.0 + float(book) * 18.5
-			if bx + 12.0 > x + w - 8.0:
-				break
-			var bh := 18.0 + float((seed_id + row * 3 + book * 5) % 14)
-			var tall := bh > 25.0
-			var tone := (seed_id + row * 7 + book) % 4
-			var fill := InkR.rgba(23, 19, 15, 118) if tone == 0 else (
-				InkR.rgba(156, 33, 41, 112) if tone == 1 else
-				InkR.rgba(84, 65, 44, 96) if tone == 2 else InkR.rgba(240, 228, 204, 118))
-			var edge := InkR.rgba(23, 19, 15, 148)
-			InkR.fill_poly([
-				Vector2(bx, py - bh), Vector2(bx + 11.0, py - bh - (1.5 if tall else 0.0)),
-				Vector2(bx + 12.0, py - 1.0), Vector2(bx + 1.0, py - 1.0),
-			], fill, 1.0, 0.5)
-			InkR.poly([
-				Vector2(bx, py - bh), Vector2(bx + 11.0, py - bh - (1.5 if tall else 0.0)),
-				Vector2(bx + 12.0, py - 1.0), Vector2(bx + 1.0, py - 1.0),
-			], 0.8, edge, 0.8, 0.4, true)
-			InkR.line(bx + 3.0, py - bh + 4.0, bx + 8.0, py - bh + 4.0,
-				0.8, InkR.rgba(240, 228, 204, 90), 0.8, 0.2)
 
 
 static func _draw_gallery_strip(data: Dictionary) -> void:
@@ -468,27 +413,16 @@ static func draw_grass_tuft(x: float, y: float, t: float, seed_id: int) -> void:
 		], 1.6 if j < 3 else 1.2, InkR.rgba(23, 19, 15, 150), 1.0, 0.6)
 
 
-static func draw_surface(rect: Rect2, one_way: bool, bounds: Rect2, solids: Array = []) -> void:
-	var tile := float(InkTileset.SIZE)
-	var start := (rect.position / tile).round() * tile
-	var end := (rect.end / tile).round() * tile
-	var sz := end - start
-	if sz.x <= 0.0 or sz.y <= 0.0:
+static func draw_surface(rect: Rect2, one_way: bool, _bounds: Rect2, solids: Array = []) -> void:
+	if not rect.has_area():
 		return
-	if sz.y >= 96.0 and end.y >= bounds.end.y:
-		# The historical gradient is translucent ink on paper, not solid ground.
-		# Supply its original paper backing before compositing the unchanged wash.
-		InkR.fill_rect_color(start.x, start.y, sz.x, sz.y, PAPER, 1.0)
-		InkR.fill_rect_gradient(start.x, start.y, sz.x, sz.y, InkR.tex_floor_grad)
-		InkR.line(start.x, start.y, end.x, start.y, 4.5, InkR.INK, 1.0, 0.8)
-		InkR.line(start.x + 3.0, start.y + 6.0, end.x - 3.0, start.y + 6.0,
-			1.4, InkR.INK, 0.25, 0.5)
-		InkR.hatch([start + Vector2(0.0, 8.0), Vector2(end.x, start.y + 8.0),
-			end, Vector2(start.x, end.y)], 17.0, 0.08)
-		for edge in ground_side_edges(Rect2(start, sz), solids):
-			InkR.line(edge[0].x, edge[0].y, edge[1].x, edge[1].y, 2.8, InkR.INK, 0.9, 0.45)
+	InkR.flush_strokes()
+	if one_way:
+		Archive.book(InkR._cv, rect)
 	else:
-		platform(start.x, start.y, sz.x, sz.y, one_way)
+		Archive.ground(InkR._cv, rect)
+		for edge in ground_side_edges(rect, solids):
+			InkR._cv.draw_line(edge[0], edge[1], Archive.EDGE, 3)
 
 
 ## Outline only exposed faces, never the hidden seam inside adjacent ground.
@@ -523,28 +457,6 @@ static func ground_side_edges(rect: Rect2, solids: Array) -> Array[PackedVector2
 				result.append(PackedVector2Array([Vector2(x, interval.x), Vector2(x, interval.y)]))
 	return result
 
-
-static func platform(x: float, y: float, w: float, h: float, one_way: bool) -> void:
-	InkR.srand(int(x + y * 3.0))
-	InkR.rect(x, y, w, h,
-		Color("#eee2c9") if one_way else Color("#e2d3b2"),
-		InkR.INK, 2.4, 1.0, 0.8)
-	InkR.line(x + 3.0, y + 2.0, x + w - 3.0, y + 2.0, 1.6, InkR.rgba(250, 244, 228, 166), 1.0, 0.8)
-	InkR.hatch([
-		Vector2(x + 2.0, y + h - 2.0), Vector2(x + w - 2.0, y + h - 2.0),
-		Vector2(x + w - 2.0, y + h + 18.0), Vector2(x + 2.0, y + h + 18.0),
-	], 7.0, 0.16)
-
-	if one_way:
-		InkR.line(x + 3.0, y + h + 4.0, x + w - 3.0, y + h + 4.0, 1.0, InkR.rgba(23, 19, 15, 64), 1.0, 0.0, [5.0, 7.0])
-		chain(x + 22.0, y - 44.0, y, 0.0, 0.42)
-		chain(x + w - 26.0, y - 52.0, y, 0.0, 0.36)
-	else:
-		InkR.line(x + 10.0, y + h + 7.0, x + 8.0, y + h + 20.0, 1.2, InkR.rgba(23, 19, 15, 51), 1.0, 0.4)
-		InkR.line(x + w - 12.0, y + h + 7.0, x + w - 10.0, y + h + 20.0, 1.2, InkR.rgba(23, 19, 15, 51), 1.0, 0.4)
-		InkR.poly([
-			Vector2(x + w * 0.3, y + h), Vector2(x + w * 0.4, y + h + 12.0), Vector2(x + w * 0.52, y + h),
-		], 1.0, InkR.rgba(23, 19, 15, 41), 1.0, 0.0)
 
 static func banner_polygon(x: float, y: float, w: float, h: float) -> PackedVector2Array:
 	return PackedVector2Array([

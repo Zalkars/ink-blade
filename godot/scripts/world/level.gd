@@ -112,7 +112,7 @@ class _BackdropLayer extends Node2D:
 	func _draw() -> void:
 		if is_instance_valid(owner_level):
 			var tint := LevelDecor.zone_tint(cam_x) if owner_level.uses_hall_zones() else Color.WHITE
-			LevelDecor.draw_backdrop(self, Vector2(cam_x, cam_y), Vector2(vp_w, vp_h), owner_level.bounds, tint)
+			LevelDecor.draw_backdrop(self, Vector2(cam_x, cam_y), Vector2(vp_w, vp_h), owner_level.bounds, tint, owner_level.uses_hall_zones())
 
 
 class _FrameLayer extends Node2D:
@@ -180,24 +180,14 @@ class _PlatformLayer extends Node2D:
 	var baked: Dictionary = {}
 
 	func _draw() -> void:
-		# Пока текстура платформы не запечена, рисуем её старым способом:
-		# уровень не мигает, а после запекания слой не даёт ни одной команды.
 		var specs: Array = owner_level.data.get("one_ways", [])
-		var pending := false
 		for i in specs.size():
-			if baked.has(i):
+			if owner_level.is_platform_erased(i):
 				continue
-			pending = true
-			break
-		if not pending:
-			return
-		InkR.init_static()
-		InkR.set_canvas(self)
-		InkR.begin_frame(0.0)
-		for i in specs.size():
-			if baked.has(i) or owner_level.is_platform_erased(i):
-				continue
-			LevelDecor.draw_surface(owner_level._rect_of(specs[i]), true, owner_level.bounds)
+			var r := owner_level._rect_of(specs[i])
+			LevelDecor.Archive.suspension(self, r)
+			if not baked.has(i):
+				LevelDecor.Archive.book(self, r)
 
 
 class _DynamicDecorLayer extends Node2D:

@@ -282,6 +282,8 @@ func _draw() -> void:
 	var world_view := Rect2(-offset / zoom, size / zoom).intersection(bounds)
 	draw_set_transform(offset, 0, Vector2.ONE * zoom)
 	draw_rect(bounds, PAPER)
+	if world_view.has_area() and "decor" not in hidden_sections:
+		Decor.Archive.backdrop(self, Rect2(world_view.position.x, 0, world_view.size.x, bounds.size.y), 3200, Color.WHITE)
 	if "decor" not in hidden_sections:
 		InkR.set_canvas(self)
 		InkR.begin_frame(0.0)
@@ -294,12 +296,13 @@ func _draw() -> void:
 		draw_set_transform(offset, 0, Vector2.ONE * zoom)
 	for row in draft.data.solids if "solids" not in hidden_sections else []:
 		var rect := LevelDraft.rect(row)
-		draw_rect(rect, Color("#645349"))
-		draw_line(rect.position, Vector2(rect.end.x, rect.position.y), Color("#382c28"), 4 / zoom)
+		if rect.intersects(world_view):
+			Decor.Archive.ground(self, rect)
 	for row in draft.data.one_ways if "one_ways" not in hidden_sections else []:
 		var rect := LevelDraft.rect(row)
-		draw_rect(rect, Color("#a6755c"))
-		draw_line(rect.position, Vector2(rect.end.x, rect.position.y), RED, 2 / zoom)
+		if rect.grow(180).intersects(world_view):
+			Decor.Archive.suspension(self, rect)
+			Decor.Archive.book(self, rect)
 	if grid_visible:
 		_draw_grid(world_view)
 	draw_rect(bounds, Color(INK, 0.85), false, 2 / zoom)

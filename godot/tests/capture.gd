@@ -54,6 +54,8 @@ func _ready() -> void:
 	flow.console.close()
 	await _wait(40)
 	await _shot("zone-archive")
+	await _wait(155)
+	await _shot("archive-interior")
 
 	flow.console.open()
 	flow.console.execute("warp 8200 520")
