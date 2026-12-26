@@ -180,7 +180,7 @@ func _draw() -> void:
 	InkR.set_canvas(self)
 	InkR.begin_frame(_wob)
 	InkR.ellipse_shadow(0,20,26,4,0.2)
-	# The paw must reach full extension on the 0.16 s strike frame.
+	# The hound attacks with a clear head snap. Its forelegs stay planted.
 	var cock := _claw_charge()
 	var snap := _swipe_pose()
 	var lean := -9.0*cock + 12.0*snap
@@ -197,9 +197,9 @@ func _draw() -> void:
 	_visual.max_hp = max_hp
 	_visual.pip_t = 0.7
 	_visual.draw(self, lean)
-	# The paw belongs to the same rotating body, otherwise it floats beside it.
+	# The bite is drawn from the head and never stretches a free arm.
 	if attack_t > 0.0:
-		_draw_claw()
+		_draw_bite()
 	InkR.restore()
 	if attack_t > 0.16:
 		CombatFx.warning_path(self, Vector2(facing * 19, 16), Vector2(facing * 48, 16), clampf((0.38-attack_t)/0.22,0,1))
@@ -217,18 +217,24 @@ func _claw_charge() -> float:
 	return smoothstep(0.16,0.23,attack_t)*(1.0-smoothstep(0.23,0.38,attack_t))
 
 
-func _draw_claw() -> void:
-	var active := attack_t <= 0.16
+func _draw_bite() -> void:
 	var charge := _claw_charge()
-	var swipe := _swipe_pose()
+	var snap := _swipe_pose()
+	var open := clampf(charge * 0.9 + (1.0 - snap) * 0.18, 0.0, 1.0)
+	var recoil := snap * 5.0
 	InkR.save()
 	InkR.t_scale(float(facing), 1.0)
-	var paw := Vector2(15 + charge*10 + swipe*25, 13 - charge*6 - swipe*4)
-	InkR.line(9,13,paw.x,paw.y,4.5,INK,1,0.25)
-	InkR.circle(paw.x,paw.y,4,INK,null,1,1,0.15,12,false)
-	for i in 2:
-		var y := paw.y + i*4 - 2
-		InkR.taper_arc(paw.x,y,8,-1.4,0.35,4,0.6,RED if active else INK,maxf(swipe,charge),0.2)
+	var muzzle := Vector2(27.0 - recoil, -24.0)
+	var upper := muzzle + Vector2(10.0, -3.0)
+	var lower := muzzle + Vector2(9.0, 3.0 + open * 8.0)
+	InkR.line(18.0, -25.0, upper.x, upper.y, 5.0, INK, 0.95, 0.2)
+	InkR.line(muzzle.x, muzzle.y, lower.x, lower.y, 4.5, INK, 0.95, 0.2)
+	InkR.line(upper.x, upper.y, lower.x, lower.y, 3.0, INK, 0.95, 0.2)
+	InkR.line(upper.x - 1.0, upper.y + 2.0, upper.x + 5.0, upper.y + 4.0, 2.0, CREAM, 0.9, 0.2)
+	InkR.line(lower.x + 1.0, lower.y - 1.0, lower.x + 5.0, lower.y - 3.0, 2.0, CREAM, 0.9, 0.2)
+	if open > 0.15:
+		InkR.line(muzzle.x + 5.0, muzzle.y, muzzle.x + 11.0, muzzle.y, 2.0, RED, 0.85, 0.2)
 	InkR.restore()
-	if parryable_melee and not active and attack_t <= 0.28:
-		CombatFx.parry_glint(self,Vector2(facing*paw.x,paw.y))
+	if parryable_melee and snap > 0.2 and attack_t <= 0.28:
+		CombatFx.parry_glint(self, Vector2(facing * 38.0, -24.0))
+

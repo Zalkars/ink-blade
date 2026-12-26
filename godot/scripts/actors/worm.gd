@@ -380,17 +380,19 @@ func _draw_body() -> void:
 		return
 	var f := float(facing)
 	var fill := RED if hit_t > 0 else CREAM
-	var extend := smoothstep(0.0,1.0,rise)
-	draw_set_transform(Vector2(0,20),0,Vector2(f,extend*(1+0.12*sin(PI*rise))))
-	var bend := sin(_wob*4)*3.2
-	var head := Vector2(9+_jaw*10+bend,-40+_jaw*6+sin(_wob*5)*1.7)
-	var spine := PackedVector2Array([Vector2(-4,-1),Vector2(-7-bend*0.4,-15),Vector2(-5+bend*0.55,-30),Vector2(bend+_jaw*5,-37),head])
+	var extend := smoothstep(0.0, 1.0, rise)
+	var body_scale := 0.24 + 0.76 * extend
+	draw_set_transform(Vector2(0,20),0,Vector2(f,body_scale))
+	var sway := sin(_wob*3.2) * 2.0 * minf(1.0, extend * 1.5)
+	var snap := _jaw * 4.0
+	var head := Vector2(8 + snap + sway, -39 + _jaw*4)
+	var spine := PackedVector2Array([Vector2(-4,0), Vector2(-6+sway*0.2,-13), Vector2(-4+sway*0.45,-26), Vector2(sway+snap*0.45,-35),head])
 	draw_polyline(spine,INK,21,true)
 	draw_polyline(spine,fill,16,true)
 	for i in range(1,4):
 		var seam := (spine[i+1]-spine[i-1]).normalized().orthogonal()*8
 		draw_line(spine[i]-seam,spine[i]+seam,Color("#b69f81"),1.8,true)
-	for x in [-1-2*_jaw,6+2*_jaw]:
+	for x in [-1-1.5*_jaw,6+1.5*_jaw]:
 		draw_colored_polygon(PackedVector2Array([head+Vector2(x-3,6),head+Vector2(x+2,6),
 			head+Vector2(x,15+_jaw*3)]),INK)
 	draw_circle(head,11,INK,true,-1,true)

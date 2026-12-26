@@ -24,12 +24,12 @@ func draw(canvas: Node2D, lean: float) -> void:
 		skin = preload("res://assets/illustrations/hound_twin.svg")
 	var pair := kind == EliteMod.TWIN
 	for layer in (2 if pair else 1):
-		var origin := Vector2(facing*reach*4,20-absf(sin(leg_phase))*1.6*walk)
+		var origin := Vector2(facing*reach*2.0,20-absf(sin(leg_phase))*1.0*walk)
 		if pair:
 			origin += Vector2(facing * (9 - 18*layer), -3 + layer*3)
 		var pose := Transform2D(deg_to_rad(lean*facing),origin)
-		pose.x *= facing*(0.78 if pair else 1.0)*(1.0-fold*0.55)
-		pose.y *= 1.0+fold
+		pose.x *= facing*(0.78 if pair else 1.0)
+		pose.y *= 1.0 + clampf(fold, -0.08, 0.06)
 		canvas.draw_set_transform_matrix(pose)
 		for i in 4:
 			var step := leg_phase + PI * (i+layer)
