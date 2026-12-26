@@ -237,4 +237,3 @@ func _draw_bite() -> void:
 	InkR.restore()
 	if parryable_melee and snap > 0.2 and attack_t <= 0.28:
 		CombatFx.parry_glint(self, Vector2(facing * 38.0, -24.0))
-
